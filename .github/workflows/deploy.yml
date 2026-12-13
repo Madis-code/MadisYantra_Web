@@ -1,0 +1,84 @@
+# Builds the website from published notes and deploys it to GitHub Pages.
+# Lives at .github/workflows/deploy.yml.
+# Safety rules come from decision 0004 in Core_Concepts/_meta/decisions/.
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:                 # "Run workflow" button in the Actions tab
+  repository_dispatch:
+    types: [content-updated]         # sent by Core_Concepts on every merge to main (M0.G9)
+  # Never add pull_request or pull_request_target: a pull request must never get the token.
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the website
+        uses: actions/checkout@v7
+
+      - name: Check out Core_Concepts with the read-only token
+        uses: actions/checkout@v7
+        with:
+          repository: Madis-code/Core_Concepts
+          ref: main
+          token: ${{ secrets.CORE_CONCEPTS_READ_TOKEN }}
+          path: _core_concepts
+          persist-credentials: false   # the token is not stored in the checkout
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+
+      - name: Test the export gate
+        run: |
+          pip install -r tools/requirements.txt
+          python -m pytest tools/tests -q
+
+      - name: Export published notes (this log shows counts only)
+        run: python tools/export_published.py --source _core_concepts --out "$RUNNER_TEMP/content"
+
+      - name: Delete the private checkout before any third-party build code runs
+        run: rm -rf _core_concepts
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install Quartz and its plugins
+        run: |
+          npm ci
+          npx quartz plugin install
+
+      - name: Build the site
+        run: npx quartz build -d "$RUNNER_TEMP/content"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

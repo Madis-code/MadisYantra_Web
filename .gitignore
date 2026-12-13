@@ -17,6 +17,9 @@ quartz/cli/tui/dist/
 # Quartz skips git-ignored files, so nothing placed here can be built or committed.
 content/
 
+# Where the deploy workflow checks out Core_Concepts. Guard: never commit it.
+_core_concepts/
+
 # Python (export gate)
 .venv/
 __pycache__/
