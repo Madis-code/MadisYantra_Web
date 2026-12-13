@@ -6,9 +6,7 @@ name: Deploy site
 on:
   push:
     branches: [main]
-  workflow_dispatch:                 # "Run workflow" button in the Actions tab
-  repository_dispatch:
-    types: [content-updated]         # sent by Core_Concepts on every merge to main (M0.G9)
+  workflow_dispatch:                 # the button, and Core_Concepts' trigger (decision 0010)
   # Never add pull_request or pull_request_target: a pull request must never get the token.
 
 permissions:
