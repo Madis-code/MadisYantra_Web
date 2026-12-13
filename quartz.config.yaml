@@ -112,7 +112,7 @@ plugins:
       theme: default
       mode: both
   - source: "@quartz-community/explicit-publish"
-    enabled: false
+    enabled: true   # second check behind the export gate (decision 0004)
   - source: "@quartz-community/unlisted-pages"
     enabled: true
     options: {}

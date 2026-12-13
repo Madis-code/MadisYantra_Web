@@ -1,0 +1,4 @@
+# Pinned versions for the export gate and its tests.
+# Install: pip install -r tools/requirements.txt
+pyyaml==6.0.4   # 6.0.4+: ready-made wheels for Python 3.15 (6.0.3 stops at 3.14)
+pytest==9.1.1

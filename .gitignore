@@ -16,3 +16,8 @@ quartz/cli/tui/dist/
 # Guard only: builds read notes from a folder OUTSIDE this repo (decision 0004).
 # Quartz skips git-ignored files, so nothing placed here can be built or committed.
 content/
+
+# Python (export gate)
+.venv/
+__pycache__/
+.pytest_cache/
