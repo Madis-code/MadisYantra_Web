@@ -12,3 +12,7 @@ replit.nix
 .quartz/
 quartz/cli/tui/dist/
 .turbo/
+
+# Guard only: builds read notes from a folder OUTSIDE this repo (decision 0004).
+# Quartz skips git-ignored files, so nothing placed here can be built or committed.
+content/
