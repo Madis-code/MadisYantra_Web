@@ -6,7 +6,7 @@ configuration:
   enablePopovers: true
   analytics: null   # M0.G10.S7: no analytics (no third-party requests, nothing to consent to)
   locale: en-US
-  baseUrl: Madis-code.github.io/MadisYantra_Web
+  baseUrl: madisyantra.com   # M0.G11: the custom domain (was Madis-code.github.io/MadisYantra_Web)
   ignorePatterns:
     - private
     - templates
