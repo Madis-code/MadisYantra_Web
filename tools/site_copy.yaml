@@ -45,8 +45,13 @@ home:
 graph:                          # the Graph page (graph.md), the centre of the yantra
   title: Graph
   description: Every published note and how they link, gathered at the center.
-  card: Every note and every link on one living map. Wander, zoom, follow a thread.   # its card on the home page
-  lead: Every published note, gathered at the center. The graph shows how they link; its corner button opens it full screen.
+  card: Every note and every link on one living map. Point at a note to light its links.   # its card on the home page
+  lead: Every published note, its domain and its tags. Light runs along the links.        # beside the map
+  list: Every note, by gate     # the list under the map
+
+gates:                          # the Gates page (domains/), where a gate page's breadcrumb leads
+  title: Gates
+  description: The four gates of the yantra, one per domain, and the graph at their center.
 
 # One entry per domain key in the note schema.
 #   gate: where the domain sits on the home page's yantra (north, east, south or west; each used once)

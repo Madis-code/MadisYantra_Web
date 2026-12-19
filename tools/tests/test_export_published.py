@@ -4,6 +4,7 @@ Each test builds a tiny Core_Concepts-like vault in a temporary folder and
 checks exactly what reaches the output folder.
 Run from the repo root:  python -m pytest tools/tests -q
 """
+import math
 import os
 import shutil
 import subprocess
@@ -46,6 +47,7 @@ graph:
   description: Every note at the center.
   card: Every note on one map.
   lead: Every published note.
+  list: Every note, by gate
 domains:
   embedded_systems:
     gate: west
@@ -110,7 +112,7 @@ def run(vault: Path, out: Path, copy: Path | None = None, *extra: str) -> int:
 
 
 def is_generated(rel: str) -> bool:
-    return rel in (ex.HOME_PAGE, ex.GRAPH_PAGE) or rel.startswith(ex.DOMAIN_DIR + "/")
+    return rel in (ex.HOME_PAGE, ex.GRAPH_PAGE) or rel.startswith(ex.DOMAIN_DIR + "/")  # domains/ holds the Gates page too
 
 
 def blocks(path: Path) -> list[str]:
@@ -617,19 +619,6 @@ def test_home_text_cannot_turn_into_markup(vault, site, out):
     assert title == "See &#91;&#91;secret&#93;&#93; &amp; &#37;&#37;hidden&#37;&#37; &lt;b&gt;&quot;x&quot;&lt;/b&gt;"
 
 
-def test_graph_page_lists_every_note_by_domain(vault, site, out):
-    put(vault, "AI/b/b.md", note(body="# Beta\n"))
-    put(vault, "AI/a/a.md", note(body="# Alpha\n"))
-    put(vault, "Misc/m/m.md", note(domain="[]", body="# Loose note\n"))
-    assert run(vault, out, site) == 0
-    page = (out / "graph.md").read_text(encoding="utf-8")
-    fm = front_matter(out / "graph.md")
-    assert fm["title"] == "Graph" and fm["note_count"] == 3 and fm["publish"] is True
-    assert "Every published note.\n\n## [[domains/embedded_systems|Embedded Systems]]\n\nFirst notes soon." in page
-    assert "## [[domains/agentic_ai|Agentic AI]]\n\n- [[AI/a/a|Alpha]]\n- [[AI/b/b|Beta]]" in page
-    assert "## Other notes\n\n- [[Misc/m/m|Loose note]]" in page
-
-
 def test_missing_home_art_still_makes_the_page(vault, site, out, tmp_path, capsys):
     put(vault, "AI/a/a.md", note())
     empty = tmp_path / "no_art"
@@ -646,3 +635,144 @@ def test_malformed_pipeline_copy_is_refused(vault, site, out, capsys):
                     encoding="utf-8")
     assert run(vault, out, site) == 2
     assert "home.pipeline" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- Graph page, Gates page, unlisted (M0.G10.S6)
+LABELS = {"embedded_systems": "Embedded Systems", "aiml": "AIML", "edge_ai": "Edge AI", "agentic_ai": "Agentic AI"}
+MAP_COPY = {"home": {"title": "MadisYantra"},
+            "domains": {"embedded_systems": {"gate": "west"}, "aiml": {"gate": "east"},
+                        "edge_ai": {"gate": "south"}, "agentic_ai": {"gate": "north"}}}
+
+
+def info(rel, domains=("agentic_ai",), tags=(), links=(), title=None):
+    return ex.NoteInfo(rel=rel, title=title or Path(rel).stem.upper(), type="concept", status="seedling",
+                       domains=list(domains), lesson=None, modified=None, tags=list(tags), links=list(links))
+
+
+def where(nodes, node_id):
+    n = next(n for n in nodes if n.id == node_id)
+    return round(n.x, 1), round(n.y, 1)
+
+
+def test_generated_pages_are_unlisted_and_notes_are_not(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    for rel in ("index.md", "graph.md", "domains/index.md", "domains/agentic_ai.md", "domains/embedded_systems.md"):
+        assert front_matter(out / rel)["unlisted"] is True, rel
+    assert "unlisted" not in front_matter(out / "AI/a/a.md")
+
+
+def test_gates_page_shows_the_gate_cards(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    fm = front_matter(out / "domains/index.md")
+    assert fm["title"] == "Gates" and fm["publish"] is True
+    ways = section(out / "domains/index.md", "ways")
+    assert 'data-gate="west" href="domains/embedded_systems"' in ways and "my-way-center" in ways
+    assert '<p class="my-eyebrow">Five ways in</p><h1>Gates</h1>' in ways  # the page's own heading
+
+
+def test_resolve_note_is_unique_or_none():
+    linker = ex.Linker(["AI/a/a.md", "Other/a/a.md", "AI/b/b.md"], [])
+    assert linker.resolve_note("b") == "AI/b/b.md"
+    assert linker.resolve_note("AI/a/a") == "AI/a/a.md" and linker.resolve_note("Other/a/a.md") == "Other/a/a.md"
+    assert linker.resolve_note("a") is None  # two notes named a: ambiguous
+    assert linker.resolve_note("missing") is None
+
+
+def test_hubs_sit_at_their_gates_and_notes_fan_out_in_their_quarter():
+    notes = [info("AI/a/a.md"), info("AI/b/b.md"), info("AI/c/c.md"), info("ML/m/m.md", domains=["aiml"])]
+    nodes, edges = ex.orbit_map(LABELS, MAP_COPY, notes)
+    assert [n.id for n in nodes if n.kind == "hub"] == ["h-west", "h-east", "h-south", "h-north"]  # schema order
+    assert where(nodes, "h-north") == (0, -170) and where(nodes, "h-west") == (-170, 0)
+    north = [n for n in nodes if n.kind == "note" and n.gates == ["north"]]
+    assert [n.label for n in north] == ["A", "B", "C"]  # reading order, left to right
+    assert [(round(n.x, 1), round(n.y, 1)) for n in north] == [(-150, -259.8), (0, -300), (150, -259.8)]
+    m = next(n for n in nodes if n.label == "M")
+    assert (round(m.x, 1), round(m.y, 1)) == (300, 0)  # a lone note sits on its gate's axis
+    empty = {n.id: n.count for n in nodes if n.kind == "hub"}
+    assert empty == {"h-west": 0, "h-east": 1, "h-south": 0, "h-north": 3}
+    assert sum(1 for e in edges if e.kind == "spoke") == 4  # every hub hangs from the centre, empty or not
+
+
+def test_a_full_ring_wraps_outward():
+    notes = [info(f"AI/n{i}/n{i}.md", title=f"N{i}") for i in range(8)]
+    nodes, _ = ex.orbit_map(LABELS, MAP_COPY, notes)
+    radii = [round(math.hypot(n.x, n.y)) for n in nodes if n.kind == "note"]
+    assert radii == [300] * 7 + [405]
+
+
+def test_two_domains_two_hubs_and_loose_notes_hang_from_the_centre():
+    notes = [info("X/both/both.md", domains=["agentic_ai", "aiml"]), info("X/free/free.md", domains=[])]
+    nodes, edges = ex.orbit_map(LABELS, MAP_COPY, notes)
+    both = next(n for n in nodes if n.label == "BOTH")
+    assert both.gates == ["north", "east"] and round(math.degrees(math.atan2(both.y, both.x))) == -90
+    assert {(e.a, e.b) for e in edges if e.kind == "member" and both.id in (e.a, e.b)} == {("h-north", both.id), ("h-east", both.id)}
+    free = next(n for n in nodes if n.label == "FREE")
+    assert free.gates == [] and (round(free.x, 1), round(free.y, 1)) == (212.1, -212.1)
+    assert ("c", free.id) in {(e.a, e.b) for e in edges}
+
+
+def test_links_join_published_notes_once_and_tags_sit_beyond_them():
+    notes = [info("AI/a/a.md", tags=["core"], links=["AI/b/b.md"]), info("AI/b/b.md", tags=["core", "x"], links=["AI/a/a.md"]),
+             info("AI/c/c.md", tags=["x"])]
+    nodes, edges = ex.orbit_map(LABELS, MAP_COPY, notes)
+    assert [(e.a, e.b) for e in edges if e.kind == "link"] == [("n1", "n2")]  # a->b and b->a are one line
+    tags = {n.label: n for n in nodes if n.kind == "tag"}
+    assert set(tags) == {"#core", "#x"} and tags["#core"].href == "tags/core"
+    assert all(math.hypot(t.x, t.y) >= 410 for t in tags.values())
+    assert sorted((e.a, e.b) for e in edges if e.kind == "tag") == [("n1", "t1"), ("n2", "t1"), ("n2", "t2"), ("n3", "t2")]
+    assert ex.orbit_map(LABELS, MAP_COPY, notes)[0] == nodes  # the same notes always give the same map
+
+
+def test_tags_on_one_spot_are_pushed_apart():
+    nodes, _ = ex.orbit_map(LABELS, MAP_COPY, [info("AI/a/a.md", tags=["p", "q"])])
+    p, q = (n for n in nodes if n.kind == "tag")
+    assert math.hypot(p.x - q.x, p.y - q.y) >= 70
+
+
+def test_map_shows_only_published_notes(vault, site, out):
+    put(vault, "AI/a/a.md", note(body="# Alpha\n\nSee [[b]], [[secret]] and [beta](../b/b.md).\n"))
+    put(vault, "AI/b/b.md", note(body="# Beta\n\nBack to [[a|Alpha]].\n"))
+    put(vault, "AI/secret/secret.md", note("false", body="# Secret Plan\n"))
+    assert run(vault, out, site) == 0
+    page = (out / "graph.md").read_text(encoding="utf-8")
+    assert page.count('class="my-e is-link"') == 1 and 'data-ends="n1 n2"' in page
+    assert '<g class="my-e is-spoke is-empty" data-ends="c h-west"' in page  # no light runs to an empty gate
+    assert page.count('class="my-e-pulse"') == 4  # 1 live spoke, 2 members, 1 link; never on tag lines
+    assert "Secret Plan" not in page and "AI/secret" not in page  # no node, line or title for an unpublished note
+
+
+def test_graph_page_has_panel_map_hover_rules_and_list(vault, site, out):
+    put(vault, "AI/a/a.md", note(body="# Alphabet: the long name\n\nSee [[b]].\n"))
+    put(vault, "AI/b/b.md", note(body="# Beta\n"))
+    assert run(vault, out, site) == 0
+    parts = blocks(out / "graph.md")
+    assert [b[:12] for b in parts] == ["<style>.my-g", '<section cla', '<section cla']
+    assert all("\n" not in b for b in parts)
+    panel = section(out / "graph.md", "graph")
+    assert ('<input type="radio" name="my-gf" id="my-gf-all" checked><label for="my-gf-all">All<b>002</b></label>'
+            '<input type="radio" name="my-gf" id="my-gf-west"><label for="my-gf-west">') in panel
+    assert '<label for="my-gf-north" class="is-live"><span class="my-dot"></span>Agentic AI<b>002</b></label>' in panel
+    assert '<input type="checkbox" id="my-gt" checked>' in panel
+    assert "Nodes <b>6</b> · Links <b>7</b>" in panel  # centre, 2 hubs, 2 notes, 1 tag; 2 spokes, 2 members, 1 link, 2 tags
+    assert ('<a class="my-gn is-note" data-node="n1" data-gates="north" data-status="growing" href="AI/a/a.md"'
+            ' style="left:') in panel and 'aria-label="Alphabet: the long name"' in panel
+    assert '<span class="my-gn-label">Alphabet</span>' in panel  # the map label stops at the colon
+    assert '<a class="my-gn is-hub is-empty" data-node="h-west" data-gates="west" href="domains/embedded_systems"' in panel
+    assert "<small>awaiting first note</small>" in panel and '<a class="my-gn is-center" data-node="c" href="./"' in panel
+    assert '<div class="my-peek" data-node="n1" data-place=' in panel and "Alphabet: the long name</span>" in panel
+    style = parts[0]
+    assert '.my-graph .my-map:has([data-node="n1"]:is(:hover,:focus-visible)) .my-e[data-ends~="n1"]' in style
+    assert ':is([data-node="h-north"],[data-node="n1"],[data-node="n2"],[data-node="t1"]){opacity:1}' in style
+    listing = section(out / "graph.md", "graph-list")
+    assert "<h2>Every note, by gate</h2>" in listing
+    assert '<li><a href="AI/a/a.md">Alphabet: the long name</a><span>Concept · Growing</span></li>' in listing
+    assert 'data-gate="west"' in listing and "First notes soon" in listing
+
+
+def test_no_generated_page_holds_an_obsidian_comment_marker(vault, site, out):
+    put(vault, "AI/a/a.md", note(body="# 50%% done\n"))
+    assert run(vault, out, site) == 0
+    for rel in ("index.md", "graph.md", "domains/index.md", "domains/agentic_ai.md"):
+        assert "%%" not in (out / rel).read_text(encoding="utf-8"), rel

@@ -299,11 +299,9 @@ layout:
         left: []
         right: []
     content: {}
-    folder:
-      exclude:
-        - reader-mode
-      positions:
-        right: []
+    # M0.G10.S6: a note named like its folder is a folder page (decision 0009), so folder
+    # pages keep the note layout: local graph, backlinks and reader mode on the right.
+    folder: {}
     tag:
       exclude:
         - reader-mode

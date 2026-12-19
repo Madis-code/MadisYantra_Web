@@ -16,10 +16,12 @@ What it does, in order:
      - `description` comes from the first paragraph when the note has none (search, previews, lists),
      - links to unpublished notes become plain text, so no dead links or ghost graph nodes.
   4. Copies only the attachments that published notes actually use.
-  5. Generates the home page (index.md), the Graph page (graph.md) and one page per domain
-     (domains/<key>.md), built from published notes only. Labels come from the note schema,
-     the rest of the wording from tools/site_copy.yaml, the art from tools/emblems/
-     (<gate>.svg for each domain, yantra.svg and yantra_sa.svg for the home page).
+  5. Generates the home page (index.md), the Graph page (graph.md), the Gates page
+     (domains/index.md) and one page per domain (domains/<key>.md), built from published
+     notes only. Labels come from the note schema, the rest of the wording from
+     tools/site_copy.yaml, the art from tools/emblems/ (<gate>.svg for each domain,
+     yantra.svg and yantra_sa.svg for the home page). Generated pages are navigation, not
+     knowledge: they are unlisted (kept out of search, the sitemap, backlinks and the graph).
   6. Writes everything only if no problems were found, so the output is never half-done.
 
 Logs show counts only. Names of unpublished notes are never printed, because the
@@ -30,6 +32,7 @@ Exit codes: 0 = exported, 1 = problems in published notes (nothing written), 2 =
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import posixpath
 import re
@@ -63,13 +66,14 @@ PUBLIC_FIELDS = [
 HOME_PAGE = "index.md"
 GRAPH_PAGE = "graph.md"
 DOMAIN_DIR = "domains"
+GATES_PAGE = f"{DOMAIN_DIR}/index.md"
 HOME_ART, WORD_ART = "yantra.svg", "yantra_sa.svg"  # in the emblems folder
 GATES = ("north", "east", "south", "west")
 TYPE_ORDER = ["lesson", "concept", "project", "demo", "reference", "decision", "log", "index"]
 LATEST_COUNT = 6  # notes listed under "Latest notes" on the home page
 DESCRIPTION_WANT, DESCRIPTION_LIMIT = 90, 220  # characters: whole sentences until WANT, cut at LIMIT
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
-MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>#$|~=])")
+MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>#$|~=%])")  # % too: %%comments%% must not form
 
 # Opening lines of the note template. At the top of a note they become one context box
 # (a `context` callout) on the website; the note itself is not changed.
@@ -116,6 +120,7 @@ class NoteInfo:
     modified: str | None
     description: str = ""
     tags: list[str] = field(default_factory=list)
+    links: list[str] = field(default_factory=list)  # published notes this note links to (repo paths)
 
 
 @dataclass
@@ -126,7 +131,7 @@ class Result:
     invalid: int = 0
     assets: int = 0
     unwrapped: int = 0
-    generated: int = 0  # home page + graph page + domain pages
+    generated: int = 0  # home, graph and gates pages + domain pages
     dated: int = 0  # published notes that got dates from git
     dates_note: str = ""  # why git dates were skipped, if they were
     warnings: list[str] = field(default_factory=list)  # never about unpublished notes
@@ -190,8 +195,9 @@ def load_site_copy(path: Path) -> dict:
     home = data.get("home") or {}
     domains = data.get("domains") or {}
     graph = data.get("graph") or {}
-    if not all(isinstance(x, dict) for x in (home, domains, graph)):
-        raise Refused(f"{path}: expected `home:`, `domains:` and `graph:` sections")
+    gates = data.get("gates") or {}
+    if not all(isinstance(x, dict) for x in (home, domains, graph, gates)):
+        raise Refused(f"{path}: expected `home:`, `domains:`, `graph:` and `gates:` sections")
 
     def text(part: dict, key: str, where: str) -> str:
         value = part.get(key)
@@ -224,7 +230,8 @@ def load_site_copy(path: Path) -> dict:
             "latest": section("latest", ("eyebrow", "title")),
             "pipeline": section("pipeline", ("eyebrow", "title", "lead")) | {"steps": steps},
         },
-        "graph": {f: text(graph, f, "graph") for f in ("title", "description", "card", "lead")},
+        "graph": {f: text(graph, f, "graph") for f in ("title", "description", "card", "lead", "list")},
+        "gates": {f: text(gates, f, "gates") for f in ("title", "description")},
         "domains": {},
     }
     gates_used: list[str] = []
@@ -415,6 +422,17 @@ class Linker:
             return any(rel.lower() == want or rel.lower().endswith("/" + want) for rel in self.published)
         return name.lower() in self.by_stem
 
+    def resolve_note(self, target: str) -> str | None:
+        """The published note a link points to; None when there is none or the name is ambiguous."""
+        name = target[:-3] if target.lower().endswith(NOTE_SUFFIX) else target
+        if "/" in name:
+            want = name.lower().lstrip("/") + NOTE_SUFFIX
+            found = sorted(rel for rel in self.published if rel.lower() == want)
+            found = found or sorted(rel for rel in self.published if rel.lower().endswith("/" + want))
+        else:
+            found = self.by_stem.get(name.lower(), [])
+        return found[0] if len(found) == 1 else None
+
     def find_asset(self, target: str, note_rel: str) -> tuple[str | None, str]:
         """Resolve an Obsidian-style attachment name. Returns (rel path, error)."""
         if "/" in target:
@@ -449,7 +467,9 @@ def unmask(text: str, spans: list[str]) -> str:
     return re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], text)
 
 
-def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_assets: set[str]) -> str:
+def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_assets: set[str],
+                  links: set[str] | None = None) -> str:
+    """Links to unpublished notes become plain text; `links` collects the published notes linked to."""
     def wikilink(m: re.Match) -> str:
         embed, inner = m.group(1), m.group(2).replace("\\|", "|")
         target, _, alias = inner.partition("|")
@@ -465,6 +485,9 @@ def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_as
             used_assets.add(rel)
             return m.group(0)
         if linker.note_is_published(target_path):
+            hit = linker.resolve_note(target_path)
+            if links is not None and hit:
+                links.add(hit)
             return m.group(0)
         res.unwrapped += 1
         if embed:
@@ -482,6 +505,8 @@ def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_as
             return m.group(0)
         if rel.lower().endswith(NOTE_SUFFIX):
             if rel in linker.published:
+                if links is not None:
+                    links.add(rel)
                 return m.group(0)
             res.unwrapped += 1
             return "" if embed else label
@@ -542,6 +567,7 @@ def render(fm: dict, body: str) -> str:
 def page_link(rel: str, label: str) -> str:
     target = rel[:-len(NOTE_SUFFIX)] if rel.endswith(NOTE_SUFFIX) else rel
     label = label.replace("|", "/").replace("[", "(").replace("]", ")")
+    label = re.sub(r"%(?=%)", "%\u2060", label)  # a word joiner between % signs: no %%comment%% can form
     return f"[[{target}|{label}]]"
 
 
@@ -629,8 +655,7 @@ def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res:
         stamps = [d for d in (as_datetime(n.modified) for n in members) if d]
         if stamps:
             fm["modified"] = max(stamps).isoformat()
-        fm["quartz-properties"] = False  # no properties chips on a generated page
-        fm["publish"] = True
+        generated_flags(fm)
 
         emblem = ""
         if entry["gate"] and emblems is not None:
@@ -660,6 +685,18 @@ def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res:
                 lines += [f"- {page_link(f'{DOMAIN_DIR}/{k}{NOTE_SUFFIX}', l)}", "", f"  {md_text(where)}", ""]
         res.files[f"{DOMAIN_DIR}/{key}{NOTE_SUFFIX}"] = render(fm, "\n".join(lines))
         res.generated += 1
+
+
+def generated_flags(fm: dict) -> dict:
+    """Every generated page: no properties chips, unlisted, published.
+
+    Unlisted (Quartz's unlisted-pages plugin) keeps navigation pages out of the search index,
+    the sitemap, RSS, backlinks, tag lists and the graph: those are for notes. The pages are
+    still built and linked. It also keeps their inline art out of contentIndex.json."""
+    fm["quartz-properties"] = False
+    fm["unlisted"] = True
+    fm["publish"] = True
+    return fm
 
 
 def read_art(folder: Path, name: str) -> str | None:
@@ -693,12 +730,12 @@ def wordmark(title: str) -> str:
     return "".join(f"<span>{html_text(p)}</span>" for p in parts if p.strip())
 
 
-def section_head(part: dict) -> str:
+def section_head(part: dict, level: int = 2) -> str:
     out = []
     if part.get("eyebrow"):
         out.append(f'<p class="my-eyebrow">{html_text(part["eyebrow"])}</p>')
     if part.get("title"):
-        out.append(f"<h2>{html_text(part['title'])}</h2>")
+        out.append(f"<h{level}>{html_text(part['title'])}</h{level}>")
     if part.get("lead"):
         out.append(f'<p class="my-lead">{html_text(part["lead"])}</p>')
     return f'<div class="my-head">{"".join(out)}</div>' if out else ""
@@ -755,7 +792,7 @@ def home_hero(copy: dict, labels: dict[str, str], notes: list[NoteInfo], art: di
     return home_section("hero", f'<div class="my-hero-text">{"".join(text)}</div>{yantra}')
 
 
-def home_ways(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
+def home_ways(copy: dict, labels: dict[str, str], notes: list[NoteInfo], head: str | None = None) -> str:
     """Five ways in: the Graph at the centre, then one card per domain, in schema order."""
     graph = copy["graph"]
     title = graph["title"] or "Graph"
@@ -778,7 +815,7 @@ def home_ways(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
             f'<span class="my-card-status"><span class="my-dot"></span>{notes_text(count) if count else "First notes soon"}</span>'),
             "my-card my-way is-live" if count else "my-card my-way", gate or "none"))
     grid = f'<div class="my-ways-grid">{center}<div class="my-gates-grid">{"".join(cards)}</div></div>'
-    return home_section("ways", section_head(copy["home"]["ways"]) + grid)
+    return home_section("ways", (section_head(copy["home"]["ways"]) if head is None else head) + grid)
 
 
 def home_latest(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
@@ -845,8 +882,7 @@ def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Re
     stamps = [d for d in (as_datetime(n.modified) for n in notes) if d]
     if stamps:
         fm["modified"] = max(stamps).isoformat()
-    fm["quartz-properties"] = False
-    fm["publish"] = True
+    generated_flags(fm)
     art = art or {}
     sections = [home_hero(copy, labels, notes, art), home_ways(copy, labels, notes),
                 home_latest(copy, labels, notes), home_pipeline(copy)]
@@ -854,8 +890,305 @@ def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Re
     res.generated += 1
 
 
+# ------------------------------------------------------------------ the Graph page (M0.G10.S6)
+# An orbit map drawn from the published notes: the centre (bindu), one hub per domain at its
+# gate, each domain's notes on rings in its quarter, tags beyond the notes that use them.
+# Lines, rings and light are one SVG; nodes are links laid over it; cards and the links a
+# pointed-at node lights come from a small generated <style>. Filters are CSS only: no script.
+GATE_ANGLE = {"north": -90.0, "east": 0.0, "south": 90.0, "west": 180.0}  # degrees; SVG y points down
+HUB_R, NOTE_R, RING_STEP, TAG_STEP = 170.0, 300.0, 105.0, 110.0
+RING_SIZE, NOTE_GAP, SECTOR = 7, 30.0, 80.0  # notes per ring, widest gap and spread (degrees)
+LOOSE_ANGLES = (-45.0, 45.0, 135.0, -135.0)  # notes with no domain hub sit between the gates
+MAP_MIN_W, MAP_MIN_H, MAX_PULSES = 760.0, 600.0, 60
+
+
+@dataclass
+class MapNode:
+    id: str  # c, h-<gate>, n<k>, t<k>
+    kind: str  # center, hub, note or tag
+    x: float
+    y: float
+    label: str
+    href: str
+    gates: list[str] = field(default_factory=list)
+    note: NoteInfo | None = None
+    count: int = 0  # a hub's notes
+
+
+@dataclass
+class MapEdge:
+    a: str
+    b: str
+    kind: str  # spoke (centre-hub), member (hub-note), link (note-note) or tag (note-tag)
+    gates: list[str]
+    d: str  # SVG path
+
+
+def num(v: float) -> str:
+    text = f"{v:.1f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def polar(r: float, deg: float) -> tuple[float, float]:
+    t = math.radians(deg)
+    return r * math.cos(t), r * math.sin(t)
+
+
+def short_title(title: str, limit: int = 34) -> str:
+    """A map label: the part before ': ' (or a dash), at most `limit` characters."""
+    for sep in (": ", " — ", " – "):
+        head = title.split(sep, 1)[0]
+        if head != title and len(head) >= 6:
+            title = head
+            break
+    if len(title) > limit:
+        cut = title[:limit].rsplit(" ", 1)[0]
+        title = (cut if len(cut) > limit // 2 else title[:limit]).rstrip(" ,;:") + "…"
+    return title
+
+
+def orbit_map(labels: dict[str, str], copy: dict, notes: list[NoteInfo]) -> tuple[list[MapNode], list[MapEdge]]:
+    """Place every node and link. Deterministic: the same notes always give the same map."""
+    center = MapNode("c", "center", 0.0, 0.0, copy["home"]["title"], "./")
+    nodes: list[MapNode] = [center]
+    hubs: dict[str, MapNode] = {}  # domain key -> hub, in schema order
+    for key, label in labels.items():
+        gate = (copy["domains"].get(key) or {}).get("gate")
+        if gate in GATE_ANGLE:
+            x, y = polar(HUB_R, GATE_ANGLE[gate])
+            hubs[key] = MapNode(f"h-{gate}", "hub", x, y, label, f"{DOMAIN_DIR}/{key}", [gate],
+                                count=sum(1 for n in notes if key in n.domains))
+            nodes.append(hubs[key])
+
+    groups: dict[str, list[NoteInfo]] = {key: [] for key in hubs}
+    loose: list[NoteInfo] = []
+    for n in sorted(notes, key=reading_order):
+        home = next((d for d in n.domains if d in hubs), None)
+        (groups[home] if home else loose).append(n)
+    placed: dict[str, MapNode] = {}  # note path -> node
+
+    def place(n: NoteInfo, x: float, y: float) -> None:
+        gates = sorted({hubs[d].gates[0] for d in n.domains if d in hubs}, key=GATES.index)
+        node = MapNode(f"n{len(placed) + 1}", "note", x, y, short_title(n.title), n.rel, gates, note=n)
+        placed[n.rel] = node
+        nodes.append(node)
+
+    for key, members in groups.items():  # each domain's notes fill its quarter, ring by ring
+        base = GATE_ANGLE[hubs[key].gates[0]]
+        for k in range(0, len(members), RING_SIZE):
+            ring = members[k:k + RING_SIZE]
+            r = NOTE_R + (k // RING_SIZE) * RING_STEP
+            gap = min(NOTE_GAP, SECTOR / (len(ring) - 1)) if len(ring) > 1 else 0.0
+            for i, n in enumerate(ring):
+                place(n, *polar(r, base + (i - (len(ring) - 1) / 2) * gap))
+    for i, n in enumerate(loose):
+        place(n, *polar(NOTE_R + (i // len(LOOSE_ANGLES)) * RING_STEP, LOOSE_ANGLES[i % len(LOOSE_ANGLES)]))
+
+    users: dict[str, list[MapNode]] = {}
+    for node in placed.values():
+        for t in node.note.tags:
+            users.setdefault(t, []).append(node)
+    tags: dict[str, MapNode] = {}
+    for tag, who in sorted(users.items()):  # a tag sits beyond the notes that use it
+        sx = sum(u.x / math.hypot(u.x, u.y) for u in who)
+        sy = sum(u.y / math.hypot(u.x, u.y) for u in who)
+        first = who[0]
+        angle = math.degrees(math.atan2(sy, sx) if abs(sx) + abs(sy) > 1e-6 else math.atan2(first.y, first.x))
+        r = max(math.hypot(u.x, u.y) for u in who) + TAG_STEP
+        x, y = polar(r, angle)
+        while any(math.hypot(x - t.x, y - t.y) < 70 for t in tags.values()):
+            r += 55
+            x, y = polar(r, angle)
+        gates = sorted({g for u in who for g in u.gates}, key=GATES.index)
+        tags[tag] = MapNode(f"t{len(tags) + 1}", "tag", x, y, f"#{tag}", f"tags/{tag}", gates)
+        nodes.append(tags[tag])
+
+    def line(a: MapNode, b: MapNode) -> str:
+        return f"M{num(a.x)} {num(a.y)}L{num(b.x)} {num(b.y)}"
+
+    edges = [MapEdge("c", hub.id, "spoke", hub.gates, line(center, hub)) for hub in hubs.values()]
+    for node in placed.values():
+        mine = [hubs[d] for d in dict.fromkeys(node.note.domains) if d in hubs]
+        for hub in mine:
+            edges.append(MapEdge(hub.id, node.id, "member", hub.gates, line(hub, node)))
+        if not mine:
+            edges.append(MapEdge("c", node.id, "member", [], line(center, node)))
+    pairs: set[tuple[str, str]] = set()
+    for node in placed.values():
+        for target in node.note.links:
+            other = placed.get(target)
+            pair = tuple(sorted((node.id, other.id))) if other and other is not node else None
+            if pair and pair not in pairs:
+                pairs.add(pair)
+                mx, my = (node.x + other.x) * 0.35, (node.y + other.y) * 0.35  # bend toward the centre
+                gates = sorted(set(node.gates) | set(other.gates), key=GATES.index)
+                edges.append(MapEdge(node.id, other.id, "link", gates,
+                                     f"M{num(node.x)} {num(node.y)}Q{num(mx)} {num(my)} {num(other.x)} {num(other.y)}"))
+    for tag, who in sorted(users.items()):
+        for u in who:
+            edges.append(MapEdge(u.id, tags[tag].id, "tag", u.gates, line(u, tags[tag])))
+    return nodes, edges
+
+
+def map_box(nodes: list[MapNode]) -> tuple[float, float, float, float]:
+    """The viewBox: every node with room for its label, never smaller than MAP_MIN_W x MAP_MIN_H."""
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+    for n in nodes:
+        if n.kind == "tag":
+            box = (n.x - 26, n.y - 26, n.x + 132, n.y + 26)
+        else:
+            half = 80 if n.kind == "center" else 104
+            box = (n.x - half, n.y - 42, n.x + half, n.y + 86)
+        x0, y0, x1, y1 = min(x0, box[0]), min(y0, box[1]), max(x1, box[2]), max(y1, box[3])
+    edge = NOTE_R + 12  # the main orbit is always whole
+    x0, y0, x1, y1 = min(x0, -edge), min(y0, -edge), max(x1, edge), max(y1, edge)
+    if x1 - x0 < MAP_MIN_W:
+        grow = (MAP_MIN_W - (x1 - x0)) / 2
+        x0, x1 = x0 - grow, x1 + grow
+    if y1 - y0 < MAP_MIN_H:
+        grow = (MAP_MIN_H - (y1 - y0)) / 2
+        y0, y1 = y0 - grow, y1 + grow
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def node_attrs(n: MapNode) -> str:
+    gates = f' data-gates="{" ".join(n.gates)}"' if n.kind != "center" else ""
+    status = f' data-status="{html_text(n.note.status)}"' if n.note and n.note.status else ""
+    return f'data-node="{n.id}"{gates}{status}'
+
+
+def map_node(n: MapNode, box: tuple[float, float, float, float]) -> str:
+    x0, y0, w, h = box
+    where = f"left:{100 * (n.x - x0) / w:.2f}%;top:{100 * (n.y - y0) / h:.2f}%"
+    kind = f"is-{n.kind}" + (" is-empty" if n.kind == "hub" and not n.count else "")
+    sub = ""
+    if n.kind == "hub":
+        sub = f"<small>{notes_text(n.count) if n.count else 'awaiting first note'}</small>"
+    named = f' aria-label="{html_text(n.note.title)}"' if n.note else ""
+    return (f'<a class="my-gn {kind}" {node_attrs(n)} href="{html_text(n.href)}" style="{where}"{named} '
+            f'data-no-popover="true"><span class="my-gn-mark"></span>'
+            f'<span class="my-gn-label">{html_text(n.label)}{sub}</span></a>')
+
+
+def map_card(n: MapNode, labels: dict[str, str], box: tuple[float, float, float, float]) -> str:
+    """The preview shown while a note is pointed at, in the corner farthest from it."""
+    x0, y0, w, h = box
+    place = ("b" if (n.y - y0) / h < 0.5 else "t") + ("r" if (n.x - x0) / w < 0.5 else "l")
+    note = n.note
+    domain = next((labels[d] for d in note.domains if d in labels), "")
+    top = (f'<span class="my-note-domain"><span class="my-dot"></span>{html_text(domain)}</span>' if domain else "<span></span>")
+    status = (f'<span class="my-status" data-status="{html_text(note.status)}">{html_text(note.status.capitalize())}</span>'
+              if note.status else "<span></span>")
+    tags = f'<span class="my-note-tags">{html_text(" ".join("#" + t for t in note.tags))}</span>' if note.tags else ""
+    about = f'<span class="my-card-text">{html_text(note.description)}</span>' if note.description else ""
+    return (f'<div class="my-peek" data-node="{n.id}" data-place="{place}" aria-hidden="true">'
+            f'<span class="my-note-top">{top}<span>{html_text(note.type.capitalize())}</span></span>'
+            f'<span class="my-card-title">{html_text(note.title)}</span>{about}'
+            f'<span class="my-note-foot">{status}{tags}</span></div>')
+
+
+def map_style(nodes: list[MapNode], edges: list[MapEdge]) -> str:
+    """Per-node rules: pointing at a node lights its links and neighbours and shows its card."""
+    near: dict[str, set[str]] = {n.id: {n.id} for n in nodes}
+    for e in edges:
+        near[e.a].add(e.b)
+        near[e.b].add(e.a)
+    rules = []
+    for n in nodes:
+        on = f'.my-graph .my-map:has([data-node="{n.id}"]:is(:hover,:focus-visible))'
+        rules.append(f'{on} .my-e[data-ends~="{n.id}"]{{opacity:1;color:var(--my-signal)}}')
+        lit = ",".join(f'[data-node="{m}"]' for m in sorted(near[n.id]))
+        rules.append(f"{on} :is({lit}){{opacity:1}}")
+        if n.kind == "note":
+            rules.append(f'{on} .my-peek[data-node="{n.id}"]{{display:flex}}')
+    return "<style>" + "".join(rules) + "</style>"
+
+
+def map_art(nodes: list[MapNode], edges: list[MapEdge], box: tuple[float, float, float, float]) -> str:
+    """Rings, links and the light that runs along them, as one SVG behind the nodes."""
+    x0, y0, w, h = box
+    reach = max([math.hypot(n.x, n.y) for n in nodes] + [NOTE_R])
+    rings = ('<g class="e-m my-map-rings" fill="none">'
+             f'<circle r="{num(HUB_R)}" stroke-dasharray="2 6"/><circle r="{num(NOTE_R)}"/>'
+             f'<circle r="{num(NOTE_R + RING_STEP)}" stroke-dasharray="2 6"/></g>'
+             f'<g class="my-rot e-m my-map-outer" style="animation-duration:240s">'
+             f'<circle r="{num(reach + 70)}" stroke-width="10" stroke-dasharray="1.2 9"/></g>')
+    empty = {n.id for n in nodes if n.kind == "hub" and not n.count}  # as on the yantra: no light to an empty gate
+    parts = []
+    for i, e in enumerate(edges):
+        dark = e.kind == "spoke" and e.b in empty
+        pulse = ""
+        if e.kind != "tag" and not dark and i < MAX_PULSES:
+            pulse = (f'<path class="my-e-pulse" d="{e.d}" pathLength="100" stroke-dasharray="8 92" '
+                     f'style="animation-duration:{3.2 + (i % 4) * 0.5:.1f}s;animation-delay:-{i * 0.45:.2f}s"/>')
+        parts.append(f'<g class="my-e is-{e.kind}{" is-empty" if dark else ""}" data-ends="{e.a} {e.b}" '
+                     f'data-gates="{" ".join(e.gates)}"><path class="my-e-line" d="{e.d}"/>{pulse}</g>')
+    return (f'<svg class="my-emblem my-map-art" viewBox="{num(x0)} {num(y0)} {num(w)} {num(h)}" fill="none" '
+            'aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><filter id="g-map" '
+            f'filterUnits="userSpaceOnUse" x="{num(x0)}" y="{num(y0)}" width="{num(w)}" height="{num(h)}">'
+            '<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/>'
+            '<feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+            f'{rings}<g class="my-map-edges">{"".join(parts)}</g></svg>')
+
+
+LEGEND = (('<span class="my-lg is-hub">Domain hub</span>'
+           '<span class="my-lg is-hub is-empty">Domain awaiting its first note</span>'
+           '<span class="my-lg is-note" data-status="seedling">Note, seedling</span>'
+           '<span class="my-lg is-note" data-status="growing">Note, growing</span>'
+           '<span class="my-lg is-note" data-status="stable">Note, stable</span>'
+           '<span class="my-lg is-tag">Tag</span>'))
+
+
+def graph_panel(copy: dict, labels: dict[str, str], notes: list[NoteInfo],
+                nodes: list[MapNode], edges: list[MapEdge]) -> str:
+    graph = copy["graph"]
+    intro = ('<div class="my-graph-intro"><p class="my-eyebrow">Center · bindu</p>'
+             f'<h1>{html_text(graph["title"] or "Graph")}</h1>'
+             + (f'<p class="my-lead">{html_text(graph["lead"])}</p>' if graph["lead"] else "") + "</div>")
+    choices = ['<input type="radio" name="my-gf" id="my-gf-all" checked>'
+               f'<label for="my-gf-all">All<b>{len(notes):03d}</b></label>']
+    for hub in (n for n in nodes if n.kind == "hub"):
+        gate, live = hub.gates[0], ' class="is-live"' if hub.count else ""
+        choices.append(f'<input type="radio" name="my-gf" id="my-gf-{gate}">'
+                       f'<label for="my-gf-{gate}"{live}>'
+                       f'<span class="my-dot"></span>{html_text(hub.label)}<b>{hub.count:03d}</b></label>')
+    filters = f'<fieldset class="my-filter"><legend>Domains</legend>{"".join(choices)}</fieldset>'
+    tags = ('<div class="my-tags-toggle"><input type="checkbox" id="my-gt" checked>'
+            '<label for="my-gt"><span class="my-switch"></span>Show tags</label></div>')
+    legend = f'<div class="my-legend"><span class="my-legend-title">Legend</span>{LEGEND}</div>'
+    count = f'<p class="my-graph-count">Nodes <b>{len(nodes)}</b> · Links <b>{len(edges)}</b></p>'
+    hint = '<p class="my-graph-hint">Point at a node to light its links. Click to open it.</p>'
+    return f'<aside class="my-graph-panel">{intro}{filters}{tags}{legend}{count}{hint}</aside>'
+
+
+def graph_list(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
+    """The same notes as a list, by gate: for phones, for screen readers, for search engines."""
+    head = section_head({"title": copy["graph"]["list"]})
+    blocks = []
+    for key, label in labels.items():
+        gate = (copy["domains"].get(key) or {}).get("gate")
+        members = sorted((n for n in notes if key in n.domains), key=reading_order)
+        where = f"{gate.capitalize()} gate" if gate else "Domain"
+        top = home_link(f"{DOMAIN_DIR}/{key}", f'<span class="my-card-label">{where}</span>'
+                        f'<span class="my-card-title">{html_text(label)}</span>'
+                        f'<span class="my-card-count">{notes_text(len(members)) if members else "First notes soon"}</span>',
+                        "my-list-head")
+        items = "".join(f'<li><a href="{html_text(n.rel)}">{html_text(n.title)}</a>'
+                        f'<span>{html_text(" · ".join(x for x in (n.type.capitalize(), n.status.capitalize()) if x))}</span></li>'
+                        for n in members)
+        blocks.append(f'<div class="my-list{" is-live" if members else ""}" data-gate="{gate or "none"}">'
+                      f'{top}{f"<ul>{items}</ul>" if items else ""}</div>')
+    loose = sorted((n for n in notes if not any(d in labels for d in n.domains)), key=reading_order)
+    if loose:
+        items = "".join(f'<li><a href="{html_text(n.rel)}">{html_text(n.title)}</a></li>' for n in loose)
+        blocks.append(f'<div class="my-list is-live" data-gate="none"><span class="my-list-head">'
+                      f'<span class="my-card-title">Other notes</span></span><ul>{items}</ul></div>')
+    return home_section("graph-list", head + f'<div class="my-lists">{"".join(blocks)}</div>')
+
+
 def graph_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result) -> None:
-    """The centre of the yantra: every published note, by domain. Its graph links them all."""
+    """The centre of the yantra: every published note on one map, then the same as a list."""
     graph = copy["graph"]
     fm = {
         "title": graph["title"] or "Graph",
@@ -866,18 +1199,32 @@ def graph_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: R
     stamps = [d for d in (as_datetime(n.modified) for n in notes) if d]
     if stamps:
         fm["modified"] = max(stamps).isoformat()
-    fm["quartz-properties"] = False
-    fm["publish"] = True
-    lines = [md_text(graph["lead"]), ""] if graph["lead"] else []
-    for key, label in labels.items():
-        members = sorted((n for n in notes if key in n.domains), key=reading_order)
-        lines += [f"## {page_link(f'{DOMAIN_DIR}/{key}{NOTE_SUFFIX}', label)}", ""]
-        lines += [f"- {page_link(n.rel, n.title)}" for n in members] or ["First notes soon."]
-        lines.append("")
-    loose = sorted((n for n in notes if not any(d in labels for d in n.domains)), key=reading_order)
-    if loose:
-        lines += ["## Other notes", ""] + [f"- {page_link(n.rel, n.title)}" for n in loose] + [""]
-    res.files[GRAPH_PAGE] = render(fm, "\n".join(lines))
+    generated_flags(fm)
+    nodes, edges = orbit_map(labels, copy, notes)
+    box = map_box(nodes)
+    ratio = box[2] / box[3]
+    cards = "".join(map_card(n, labels, box) for n in nodes if n.kind == "note")
+    the_map = (f'<div class="my-map" role="group" aria-label="Map of the published notes" '
+               f'style="aspect-ratio:{num(box[2])}/{num(box[3])};width:min(100%,calc((100vh - 150px) * {ratio:.4f}))">'
+               + map_art(nodes, edges, box) + "".join(map_node(n, box) for n in nodes) + cards + "</div>")
+    page = home_section("graph", graph_panel(copy, labels, notes, nodes, edges) + the_map)
+    body = "\n\n".join([map_style(nodes, edges), page, graph_list(copy, labels, notes)])
+    res.files[GRAPH_PAGE] = render(fm, body)
+    res.generated += 1
+
+
+def gates_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result) -> None:
+    """domains/: the folder the gate pages live in, shown as their cards (a gate page's breadcrumb leads here)."""
+    gates = copy["gates"]
+    fm = {
+        "title": gates["title"] or "Gates",
+        "description": gates["description"] or "One page per domain.",
+        "type": "index",
+        "note_count": len(notes),
+    }
+    generated_flags(fm)
+    head = section_head({"eyebrow": copy["home"]["ways"]["eyebrow"], "title": fm["title"], "lead": fm["description"]}, level=1)
+    res.files[GATES_PAGE] = render(fm, home_ways(copy, labels, notes, head))
     res.generated += 1
 
 
@@ -920,7 +1267,8 @@ def plan_export(source: Path, copy: dict | None = None, emblems: Path | None = N
         for key, value in dates.get(rel, {}).items():
             fm_out.setdefault(key, value)  # a date written in the note wins
         fm_out = {k: fm_out[k] for k in PUBLIC_FIELDS if k in fm_out}
-        body = rewrite_links(context_box(body), rel, linker, res, used_assets)
+        links: set[str] = set()
+        body = rewrite_links(context_box(body), rel, linker, res, used_assets, links)
         if not fm_out.get("description"):
             derived = derive_description(body)
             if derived:
@@ -938,6 +1286,7 @@ def plan_export(source: Path, copy: dict | None = None, emblems: Path | None = N
             modified=str(fm_out["modified"]) if "modified" in fm_out else None,
             description=str(fm_out.get("description") or ""),
             tags=[str(t) for t in fm_out.get("tags") or []] if isinstance(fm_out.get("tags"), list) else [],
+            links=sorted(links - {rel}),
         ))
     for rel in sorted(used_assets):
         res.copies[rel] = str(source / rel)
@@ -959,6 +1308,7 @@ def plan_export(source: Path, copy: dict | None = None, emblems: Path | None = N
                     art[name] = svg
         home_page(labels, copy, infos, res, art)
         graph_page(labels, copy, infos, res)
+        gates_page(labels, copy, infos, res)
     return res
 
 
@@ -1015,7 +1365,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Scanned {res.scanned} notes: {res.published} published, {res.unpublished} not published, "
         f"{res.invalid} without valid front-matter. {res.assets} attachments, "
         f"{res.unwrapped} links to unpublished notes turned into plain text. "
-        f"Generated {res.generated} pages (home, graph and domains). "
+        f"Generated {res.generated} pages (home, graph, gates and domains). "
         f"{dates}{' (' + res.dates_note + ')' if res.dates_note else ''}."
     )
     for w in res.warnings:
