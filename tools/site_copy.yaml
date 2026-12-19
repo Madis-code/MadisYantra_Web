@@ -1,10 +1,52 @@
-# Website copy for the pages the export generates (M0.G10.S2).
+# Website copy for the pages the export generates (M0.G10.S2, home page M0.G10.S5).
 # Read by tools/export_published.py. Everything here is presentation:
 # domain keys and labels come from Core_Concepts/_meta/note_schema.yaml.
+# Counts, dates and note cards come from the published notes, never from this file.
+# Keep this file UTF-8 (the word below is Devanagari).
 
 home:
-  title: MadisYantra            # brand only, no personal name
-  lead: A knowledge instrument  # the page description becomes "<lead>: notes on <the domain labels>."
+  title: MadisYantra            # brand only, no personal name; the hero splits it before the last capital: Madis / Yantra
+  lead: A knowledge instrument  # the line above the name; the page description becomes "<lead>: notes on <the domain labels>."
+  word: यन्त्र                   # drawn from tools/emblems/yantra_sa.svg; this text is what screen readers and search read
+  gloss: "yantra: an instrument, a machine, and the geometric diagram that maps a whole world."
+  tagline: ""                   # to be decided; shown under the gloss once set
+
+  ways:                         # "Five ways in": the Graph card, then one card per domain
+    eyebrow: Five ways in
+    title: Enter through any gate. Every path meets at the center.
+    lead: Four domains guard the four gates of the yantra. At its center, the graph links every note to every other.
+
+  latest:                       # the newest notes, as cards
+    eyebrow: Freshly published
+    title: Latest notes
+
+  pipeline:                     # "How this site is made"; the step with `gate: true` is highlighted
+    eyebrow: How this site is made
+    title: Written in private. Checked by machine. Published by choice.
+    lead: Every note starts in a private vault. Nothing reaches this site unless it passes the checks and is marked for publishing.
+    steps:
+      - name: Write
+        title: Private vault
+        text: Notes live in Obsidian and stay unpublished by default.
+      - name: Check
+        title: CI on every push
+        text: Names, front-matter and file sizes are validated before anything moves.
+      - name: Gate
+        title: "publish: true"
+        text: Only marked notes leave. Links to private notes become plain text.
+        gate: true
+      - name: Build
+        title: Quartz
+        text: A static site with the graph, search and tag pages generated.
+      - name: Serve
+        title: GitHub Pages
+        text: Rebuilt automatically after every merge.
+
+graph:                          # the Graph page (graph.md), the centre of the yantra
+  title: Graph
+  description: Every published note and how they link, gathered at the center.
+  card: Every note and every link on one living map. Wander, zoom, follow a thread.   # its card on the home page
+  lead: Every published note, gathered at the center. The graph shows how they link; its corner button opens it full screen.
 
 # One entry per domain key in the note schema.
 #   gate: where the domain sits on the home page's yantra (north, east, south or west; each used once)

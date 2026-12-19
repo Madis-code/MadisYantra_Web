@@ -29,6 +29,23 @@ fields:
 COPY = """home:
   title: MadisYantra
   lead: A knowledge instrument
+  word: यन्त्र
+  gloss: "yantra: an instrument."
+  tagline: ""
+  ways: {eyebrow: Five ways in, title: Enter through any gate., lead: Every path meets at the center.}
+  latest: {eyebrow: Freshly published, title: Latest notes}
+  pipeline:
+    eyebrow: How this site is made
+    title: Written in private.
+    lead: Nothing leaves unless it is marked.
+    steps:
+      - {name: Write, title: Private vault, text: Notes stay private by default.}
+      - {name: Gate, title: "publish: true", text: Only marked notes leave., gate: true}
+graph:
+  title: Graph
+  description: Every note at the center.
+  card: Every note on one map.
+  lead: Every published note.
 domains:
   embedded_systems:
     gate: west
@@ -93,7 +110,19 @@ def run(vault: Path, out: Path, copy: Path | None = None, *extra: str) -> int:
 
 
 def is_generated(rel: str) -> bool:
-    return rel == ex.HOME_PAGE or rel.startswith(ex.DOMAIN_DIR + "/")
+    return rel in (ex.HOME_PAGE, ex.GRAPH_PAGE) or rel.startswith(ex.DOMAIN_DIR + "/")
+
+
+def blocks(path: Path) -> list[str]:
+    """The body of a generated page, split at blank lines (one Markdown block each)."""
+    return path.read_text(encoding="utf-8").split("---\n", 2)[2].strip().split("\n\n")
+
+
+def section(path: Path, name: str) -> str:
+    """One home-page section: the block that starts with <section class="my-home my-<name>"."""
+    found = [b for b in blocks(path) if b.startswith(f'<section class="my-home my-{name}"')]
+    assert len(found) == 1, f"expected one {name} section"
+    return found[0]
 
 
 def exported(out: Path) -> set[str]:
@@ -255,9 +284,10 @@ def test_home_and_domain_pages_are_generated(vault, site, out):
     assert home["title"] == "MadisYantra" and home["publish"] is True and home["type"] == "index"
     assert home["description"] == "A knowledge instrument: notes on Embedded Systems and Agentic AI."
     assert home["note_count"] == 1 and home["domain_count"] == 2
-    text = (out / "index.md").read_text()
-    assert "[[domains/agentic_ai|Agentic AI]]: 1 note" in text
-    assert "[[AI/a/a|Agent A]]" in text
+    ways = section(out / "index.md", "ways")
+    assert '<a class="my-card my-way is-live" data-gate="north" href="domains/agentic_ai" data-no-popover="true">' in ways
+    assert "001 note</span>" in ways
+    assert 'href="AI/a/a.md"' in section(out / "index.md", "latest")
     page = front_matter(out / "domains/agentic_ai.md")
     assert page["title"] == "Agentic AI" and page["gate"] == "north"
     assert page["description"] == "Agents that check their own work."
@@ -283,21 +313,23 @@ def test_empty_domain_says_first_notes_soon(vault, site, out):
     page = front_matter(out / "domains/embedded_systems.md")
     assert page["note_count"] == 0 and page["gate"] == "west"
     assert "First notes soon." in (out / "domains/embedded_systems.md").read_text()
-    assert "Embedded Systems]]: first notes soon" in (out / "index.md").read_text()
+    ways = section(out / "index.md", "ways")
+    west = ways.split('data-gate="west"')[1].split("</a>")[0]
+    assert "First notes soon" in west and '<a class="my-card my-way" data-gate="west"' in ways
 
 
 def test_unpublished_notes_never_reach_generated_pages(vault, site, out, capsys):
     put(vault, "AI/secret_plan/secret_plan.md", note("false", body="# Secret plan\n"))
     put(vault, "AI/a/a.md", note())
     assert run(vault, out, site, "--list") == 0
-    for rel in ("index.md", "domains/agentic_ai.md", "domains/embedded_systems.md"):
+    for rel in ("index.md", "graph.md", "domains/agentic_ai.md", "domains/embedded_systems.md"):
         text = (out / rel).read_text()
         assert "secret" not in text.lower()
     assert front_matter(out / "domains/agentic_ai.md")["note_count"] == 1
     assert "secret" not in capsys.readouterr().out.lower()
 
 
-@pytest.mark.parametrize("rel", ["index.md", "domains/agentic_ai.md", "Domains/x.md"])
+@pytest.mark.parametrize("rel", ["index.md", "graph.md", "domains/agentic_ai.md", "Domains/x.md"])
 def test_reserved_paths_are_refused(vault, site, out, rel):
     put(vault, rel, note())
     assert run(vault, out, site) == 1
@@ -475,8 +507,8 @@ def test_gate_page_has_card_rows_and_other_gates(vault, site, out):
 def test_generated_pages_hide_the_properties_chips(vault, site, out):
     put(vault, "AI/a/a.md", note())
     assert run(vault, out, site) == 0
-    assert front_matter(out / "index.md")["quartz-properties"] is False
-    assert front_matter(out / "domains/agentic_ai.md")["quartz-properties"] is False
+    for rel in ("index.md", "graph.md", "domains/agentic_ai.md"):
+        assert front_matter(out / rel)["quartz-properties"] is False
 
 
 def test_row_text_cannot_turn_into_markup(vault, site, out):
@@ -494,3 +526,123 @@ def test_missing_emblem_still_makes_the_page(vault, site, out, tmp_path, capsys)
     page = (out / "domains/agentic_ai.md").read_text()
     assert '<div class="my-gate"' in page and "my-emblem" not in page
     assert "no emblem north.svg" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- home page and Graph page (M0.G10.S5)
+def test_home_page_is_four_one_line_sections(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    parts = blocks(out / "index.md")
+    assert [b.split('"')[1] for b in parts] == ["my-home my-hero", "my-home my-ways", "my-home my-latest", "my-home my-pipeline"]
+    assert all("\n" not in b and b.endswith("</div></section>") for b in parts)
+
+
+def test_hero_shows_the_name_word_and_live_counts(vault, site, out):
+    git(vault, "init", "-q")
+    put(vault, "AI/a/a.md", note())
+    commit(vault, "2026-12-16T10:00:00+05:30")
+    assert run(vault, out, site) == 0
+    hero = section(out / "index.md", "hero")
+    assert '<p class="my-eyebrow">A knowledge instrument</p><h1 class="my-wordmark"><span>Madis</span><span>Yantra</span></h1>' in hero
+    assert '<span class="my-sa" lang="sa"><span class="my-sr">यन्त्र</span><svg class="my-emblem my-sa-art"' in hero
+    assert '<p class="my-gloss">yantra: an instrument.</p>' in hero and "my-tagline" not in hero
+    assert '<a class="my-btn my-btn-signal" href="graph" data-no-popover="true">Enter the graph<svg' in hero
+    assert '<a class="my-btn" href="#latest" data-no-popover="true">Read the latest notes</a>' in hero
+    assert ("<span>Notes <b>001</b></span><span>Domains <b>02</b></span>"
+            '<span class="my-live">Updated <b>2026-12-16</b></span>') in hero
+
+
+def test_yantra_lights_only_gates_with_notes(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    hero = section(out / "index.md", "hero")
+    assert '<div class="my-yantra" data-live="north">' in hero
+    assert '<a class="my-pill" data-gate="west" href="domains/embedded_systems" data-no-popover="true">' in hero
+    assert '<a class="my-pill is-live" data-gate="north" href="domains/agentic_ai" data-no-popover="true">' in hero
+    assert '<a class="my-pill my-pill-center is-live" href="graph" data-no-popover="true">' in hero
+    assert hero.index("my-pill-center") < hero.index('<svg class="my-emblem my-yantra-art"')  # pills come before the art
+
+
+def test_tagline_shows_once_it_is_set(vault, site, out):
+    site.write_text(site.read_text(encoding="utf-8").replace('tagline: ""', "tagline: Notes that compile."), encoding="utf-8")
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    assert '<p class="my-tagline">Notes that compile.</p>' in section(out / "index.md", "hero")
+
+
+def test_ways_has_the_graph_then_every_domain_in_schema_order(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    put(vault, "AI/b/b.md", note(body="# B\n"))
+    assert run(vault, out, site) == 0
+    ways = section(out / "index.md", "ways")
+    assert ways.index("my-way-center") < ways.index('data-gate="west"') < ways.index('data-gate="north"')
+    assert '<span class="my-card-label">Center · bindu</span><span class="my-card-count">002 notes</span>' in ways
+    assert '<span class="my-card-label">North gate</span>' in ways and "002 notes</span></a>" in ways
+    assert "Microcontrollers and the C beneath them." in ways
+
+
+def test_latest_cards_carry_the_note_facts(vault, site, out):
+    put(vault, "AI/a/a.md", note(type_="lesson", body=f"# Agent A\n\n{LONG}\n"))
+    assert run(vault, out, site) == 0
+    latest = section(out / "index.md", "latest")
+    card = latest.split('<a class="my-card my-note" href="AI/a/a.md" data-no-popover="true">')[1].split("</a>")[0]
+    assert '<span class="my-note-domain"><span class="my-dot"></span>Agentic AI</span><span>Lesson</span>' in card
+    assert '<span class="my-card-title">Agent A</span><span class="my-card-text">A model can cite a page' in card
+    assert '<span class="my-status" data-status="growing">Growing</span><span class="my-note-tags">#reliability</span>' in card
+    assert '<a class="my-more" href="graph" data-no-popover="true">See every note in the graph' in latest
+
+
+def test_latest_is_capped_and_says_soon_when_empty(vault, site, out):
+    assert run(vault, out, site) == 0
+    assert '<p class="my-lead">First notes soon.</p>' in section(out / "index.md", "latest")
+    for i in range(ex.LATEST_COUNT + 2):
+        put(vault, f"AI/n{i}/n{i}.md", note(body=f"# Note {i}\n"))
+    assert run(vault, out, site) == 0
+    assert section(out / "index.md", "latest").count('class="my-card my-note"') == ex.LATEST_COUNT
+
+
+def test_pipeline_steps_come_from_the_copy(vault, site, out):
+    assert run(vault, out, site) == 0
+    pipe = section(out / "index.md", "pipeline")
+    assert '<h2>Written in private.</h2><p class="my-lead">Nothing leaves unless it is marked.</p>' in pipe
+    assert ('<li><span class="my-step-label">01 · Write</span><span class="my-step-title">Private vault</span>' in pipe
+            and '<li class="is-gate"><span class="my-step-label">02 · Gate</span><span class="my-step-title">publish: true</span>' in pipe)
+    assert '<b class="my-node" style="left:0%"></b><b class="is-gate" style="left:100%"></b>' in pipe
+
+
+def test_home_text_cannot_turn_into_markup(vault, site, out):
+    put(vault, "AI/a/a.md", note(body='# See [[secret]] & %%hidden%% <b>"x"</b>\n'))
+    assert run(vault, out, site) == 0
+    title = section(out / "index.md", "latest").split('<span class="my-card-title">')[1].split("</span>")[0]
+    assert title == "See &#91;&#91;secret&#93;&#93; &amp; &#37;&#37;hidden&#37;&#37; &lt;b&gt;&quot;x&quot;&lt;/b&gt;"
+
+
+def test_graph_page_lists_every_note_by_domain(vault, site, out):
+    put(vault, "AI/b/b.md", note(body="# Beta\n"))
+    put(vault, "AI/a/a.md", note(body="# Alpha\n"))
+    put(vault, "Misc/m/m.md", note(domain="[]", body="# Loose note\n"))
+    assert run(vault, out, site) == 0
+    page = (out / "graph.md").read_text(encoding="utf-8")
+    fm = front_matter(out / "graph.md")
+    assert fm["title"] == "Graph" and fm["note_count"] == 3 and fm["publish"] is True
+    assert "Every published note.\n\n## [[domains/embedded_systems|Embedded Systems]]\n\nFirst notes soon." in page
+    assert "## [[domains/agentic_ai|Agentic AI]]\n\n- [[AI/a/a|Alpha]]\n- [[AI/b/b|Beta]]" in page
+    assert "## Other notes\n\n- [[Misc/m/m|Loose note]]" in page
+
+
+def test_missing_home_art_still_makes_the_page(vault, site, out, tmp_path, capsys):
+    put(vault, "AI/a/a.md", note())
+    empty = tmp_path / "no_art"
+    empty.mkdir()
+    assert run(vault, out, site, "--emblems", str(empty)) == 0
+    hero = section(out / "index.md", "hero")
+    assert "my-yantra" not in hero and '<span class="my-sa my-sa-text" lang="sa">यन्त्र</span>' in hero
+    printed = capsys.readouterr().out
+    assert "no yantra.svg" in printed and "no yantra_sa.svg" in printed
+
+
+def test_malformed_pipeline_copy_is_refused(vault, site, out, capsys):
+    site.write_text(site.read_text(encoding="utf-8").replace("    steps:\n", "    steps: not a list\n    old_steps:\n"),
+                    encoding="utf-8")
+    assert run(vault, out, site) == 2
+    assert "home.pipeline" in capsys.readouterr().err

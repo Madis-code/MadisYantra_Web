@@ -18,11 +18,19 @@ The only path from the private `Core_Concepts` notes to this public website
 - Gives each published note a `description` (whole sentences from its first paragraph)
   unless the note has one. Search results, link previews and the domain lists use it;
   write `description:` in a note to choose the words yourself.
-- Generates the home page (`index.md`) and one page per domain (`domains/<key>.md`)
-  from published notes only. Labels come from `Core_Concepts/_meta/note_schema.yaml`;
-  the rest of the wording (gates, descriptions) from `site_copy.yaml` in this folder,
-  and each domain page's emblem from `emblems/<gate>.svg` (styled by `quartz/styles/custom.scss`).
+- Generates the home page (`index.md`), the Graph page (`graph.md`) and one page per
+  domain (`domains/<key>.md`) from published notes only. Labels come from
+  `Core_Concepts/_meta/note_schema.yaml`; the rest of the wording (home sections, gates,
+  descriptions, the "How this site is made" steps) from `site_copy.yaml` in this folder.
+  Counts, dates and note cards always come from the published notes.
   A note may not live at those paths.
+- Art comes from `emblems/` and is styled by `quartz/styles/custom.scss`: `<gate>.svg` for
+  each domain page, `yantra.svg` (the home page's yantra) and `yantra_sa.svg` (the word
+  यन्त्र, drawn from Tiro Devanagari Sanskrit, SIL Open Font License). If a file is missing
+  the page is still made, without it, and the log says so.
+- The home page is one-line HTML sections (a Markdown HTML block ends at a blank line).
+  Its links carry plain repo paths (`domains/<key>`, `graph`, a note's own path), which
+  Quartz resolves like any note link.
 - Writes to a folder outside both repos, and nothing at all if a problem is found.
 - Logs counts only; never names unpublished notes.
 
