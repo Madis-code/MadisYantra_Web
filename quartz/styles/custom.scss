@@ -452,6 +452,273 @@ pre > .clipboard-button {
   color: var(--my-muted);
 }
 
+// ============================================================================
+// Domain pages, the four gates (M0.G10.S4). The export writes the markup.
+// ============================================================================
+
+// ---- Emblems: colours and motion for the inline SVGs (tools/emblems/<gate>.svg) ---
+
+.my-emblem {
+  & .e-m {
+    stroke: var(--my-metal);
+  }
+
+  & .e-s {
+    stroke: var(--my-signal);
+  }
+
+  & .e-mf {
+    fill: var(--my-metal);
+  }
+
+  & .e-sf {
+    fill: var(--my-signal);
+  }
+
+  & .e-bg {
+    fill: var(--my-surface);
+  }
+
+  & .e-label {
+    fill: var(--my-text);
+    stroke: var(--my-surface);
+    stroke-width: 5px;
+    paint-order: stroke;
+    font-family: var(--codeFont);
+  }
+
+  & .my-rot,
+  & .my-halo {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  & .my-rot {
+    animation: my-spin 140s linear infinite;
+  }
+
+  & .my-flow {
+    animation: my-flow 4s linear infinite;
+  }
+
+  & .my-halo {
+    animation: my-halo 3s ease-out infinite;
+  }
+}
+
+@keyframes my-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes my-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes my-halo {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+// ---- The gate card at the top of a domain page ---------------------------------------
+
+.page:has(.my-gate) .content-meta {
+  display: none;
+}
+
+.my-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem 2rem;
+  margin: 0.25rem 0 1.25rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--my-border);
+  border-radius: 20px;
+  background-color: var(--my-surface);
+
+  & p {
+    margin: 0;
+  }
+
+  & .my-gate-text {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+
+  & .my-gate-label {
+    color: var(--my-metal);
+    font-family: var(--codeFont);
+    font-size: 0.72rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  & .my-gate-lead {
+    margin: 0.6rem 0 1.1rem;
+    color: var(--my-body);
+    font-size: 1.15rem;
+    line-height: 1.6;
+  }
+
+  & .my-gate-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
+    color: var(--my-faint);
+    font-family: var(--codeFont);
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+
+    & b {
+      color: var(--my-text);
+      font-weight: 500;
+    }
+  }
+
+  & .my-gate-emblem {
+    flex: 0 1 270px;
+    width: 270px;
+    max-width: 100%;
+    margin: 0 auto;
+
+    & svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  }
+}
+
+// ---- Numbered notes: title, then type · status · tags, then the description -----------
+
+article:has(.my-gate) ol {
+  counter-reset: my-note;
+  margin: 0.5rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--my-line);
+
+  & > li {
+    counter-increment: my-note;
+    position: relative;
+    padding: 1.35rem 0.25rem 1.35rem 4rem;
+    border-bottom: 1px solid var(--my-line);
+
+    &::before {
+      content: counter(my-note, decimal-leading-zero);
+      position: absolute;
+      top: 1.3rem;
+      left: 0.25rem;
+      color: var(--my-metal);
+      font-family: var(--headerFont);
+      font-size: 1.9rem;
+      font-weight: 500;
+      line-height: 1;
+    }
+
+    & > p {
+      margin: 0;
+    }
+
+    & > p:first-of-type > a.internal {
+      color: var(--my-text);
+      font-family: var(--headerFont);
+      font-size: 1.3rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      text-decoration: none;
+
+      &:hover {
+        color: var(--my-signal);
+      }
+    }
+
+    & > p:nth-of-type(2) {
+      margin-top: 0.45rem;
+      color: var(--my-faint);
+      font-family: var(--codeFont);
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+
+      & a.tag-link {
+        margin-left: 0.2rem;
+        letter-spacing: 0;
+        text-transform: none;
+      }
+    }
+
+    & > p:nth-of-type(3) {
+      margin-top: 0.55rem;
+      color: var(--my-muted);
+      font-size: 1rem;
+      line-height: 1.6;
+    }
+  }
+}
+
+// ---- The other gates: a row of dashed cards ---------------------------------------------
+
+article:has(.my-gate) ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+
+  & > li {
+    flex: 1 1 200px;
+    padding: 0.9rem 1.1rem;
+    border: 1px dashed var(--my-control);
+    border-radius: 14px;
+
+    & > .list-bullet {
+      display: none;
+    }
+
+    & > p {
+      margin: 0;
+    }
+
+    & > p:nth-of-type(2) {
+      margin-top: 0.3rem;
+      color: var(--my-faint);
+      font-family: var(--codeFont);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    & a.internal {
+      color: var(--my-text);
+      font-family: var(--headerFont);
+      font-size: 1.05rem;
+      font-weight: 600;
+      text-decoration: none;
+
+      &:hover {
+        color: var(--my-signal);
+      }
+    }
+  }
+}
+
 // ---- Motion ---------------------------------------------------------------------
 
 // Visitors who ask their system for less motion get none: no smooth scrolling,

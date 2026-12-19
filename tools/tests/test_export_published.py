@@ -420,3 +420,77 @@ def test_ordinary_text_is_left_alone(vault, out, body):
     assert run(vault, out) == 0
     text = (out / "AI/a/a.md").read_text()
     assert "[!context]" not in text and body.split("\n\n", 1)[1].rstrip() in text
+
+
+# ---------------------------------------------------------------- descriptions (M0.G10.S4)
+LONG = ("A model can cite a page that exists but does not say what it claims, so every "
+        "claim needs a quote that code can find on the page.")
+
+
+def test_description_comes_from_the_first_paragraph(vault, out):
+    body = ("# A\n\nDemonstrated in: no code\n\n## Problem\n\n"
+            "The [[pub|first]] check uses `quote_on_page`, **plain** matching and snake_case_names. "
+            "Then it compares numbers by value. Third sentence.\n")
+    put(vault, "AI/pub/pub.md", note())
+    put(vault, "AI/a/a.md", note(body=body))
+    assert run(vault, out) == 0
+    assert front_matter(out / "AI/a/a.md")["description"] == (
+        "The first check uses quote_on_page, plain matching and snake_case_names. "
+        "Then it compares numbers by value.")
+
+
+def test_description_written_in_the_note_wins(vault, out):
+    put(vault, "AI/a/a.md", note(extra="description: My own words.\n", body=f"# A\n\n{LONG}\n"))
+    assert run(vault, out) == 0
+    assert front_matter(out / "AI/a/a.md")["description"] == "My own words."
+
+
+def test_long_description_is_cut_at_a_word(vault, out):
+    put(vault, "AI/a/a.md", note(body="# A\n\n" + "word " * 80 + "end.\n"))
+    assert run(vault, out) == 0
+    d = front_matter(out / "AI/a/a.md")["description"]
+    assert d.endswith("…") and len(d) <= ex.DESCRIPTION_LIMIT + 1 and "  " not in d
+
+
+def test_no_prose_means_no_description(vault, out):
+    put(vault, "AI/a/a.md", note(body="# A\n\n- a list only\n- nothing else\n"))
+    assert run(vault, out) == 0
+    assert "description" not in front_matter(out / "AI/a/a.md")
+
+
+# ---------------------------------------------------------------- gate pages (M0.G10.S4)
+def test_gate_page_has_card_rows_and_other_gates(vault, site, out):
+    put(vault, "AI/a/a.md", note(body=f"# Agent A\n\n{LONG}\n"))
+    assert run(vault, out, site) == 0
+    page = (out / "domains/agentic_ai.md").read_text()
+    assert '<div class="my-gate" data-gate="north">' in page
+    assert '<p class="my-gate-label">North gate</p>' in page and "Agents that check their own work." in page
+    assert "<span>Notes <b>001</b></span><span>Concepts <b>001</b></span>" in page
+    assert 'class="my-emblem"' in page and "\n\n" not in page.split("<div class=\"my-gate\"")[1].split("</div></div>")[0]
+    assert "#reliability" in page.split("## Notes")[0]
+    assert ("1. [[AI/a/a|Agent A]]\n\n   Concept · Growing · #reliability\n\n   A model can cite a page") in page
+    assert "## Other gates\n\n- [[domains/embedded_systems|Embedded Systems]]\n\n  West gate · First notes soon" in page
+
+
+def test_generated_pages_hide_the_properties_chips(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    assert front_matter(out / "index.md")["quartz-properties"] is False
+    assert front_matter(out / "domains/agentic_ai.md")["quartz-properties"] is False
+
+
+def test_row_text_cannot_turn_into_markup(vault, site, out):
+    put(vault, "AI/a/a.md", note(body="# A\n\nIt costs $5 per [run] and #notatag uses x<y and a*b*c in every single long sentence here.\n"))
+    assert run(vault, out, site) == 0
+    page = (out / "domains/agentic_ai.md").read_text()
+    assert r"It costs \$5 per \[run\] and \#notatag uses x\<y and a\*b\*c" in page
+
+
+def test_missing_emblem_still_makes_the_page(vault, site, out, tmp_path, capsys):
+    put(vault, "AI/a/a.md", note())
+    empty = tmp_path / "no_emblems"
+    empty.mkdir()
+    assert run(vault, out, site, "--emblems", str(empty)) == 0
+    page = (out / "domains/agentic_ai.md").read_text()
+    assert '<div class="my-gate"' in page and "my-emblem" not in page
+    assert "no emblem north.svg" in capsys.readouterr().out
