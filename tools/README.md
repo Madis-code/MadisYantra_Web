@@ -9,6 +9,13 @@ The only path from the private `Core_Concepts` notes to this public website
 - Keeps only safe front-matter fields; `source` and anything unknown are dropped.
 - Turns links to unpublished notes into plain text.
 - Copies only the attachments that published notes use.
+- Adds `created` and `modified` dates from git history (first and last commit,
+  following renames), unless the note sets them itself. The deploy checks out
+  `Core_Concepts` with `fetch-depth: 0` for this; with a shallow copy, dates are skipped.
+- Generates the home page (`index.md`) and one page per domain (`domains/<key>.md`)
+  from published notes only. Labels come from `Core_Concepts/_meta/note_schema.yaml`;
+  the rest of the wording (gates, descriptions) from `site_copy.yaml` in this folder.
+  A note may not live at those paths.
 - Writes to a folder outside both repos, and nothing at all if a problem is found.
 - Logs counts only; never names unpublished notes.
 
