@@ -98,6 +98,7 @@ plugins:
     order: 50
     layout:
       position: left       # M0.G10.S3: 'On this page' on the left, as in the design
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 50
       display: desktop-only
   - source: "@quartz-community/description"
@@ -173,6 +174,7 @@ plugins:
     enabled: true
     layout:
       position: right
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 10
   - source: "@quartz-community/search"
     enabled: true
@@ -186,16 +188,19 @@ plugins:
     enabled: true
     layout:
       position: right
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 50
   - source: "@quartz-community/article-title"
     enabled: true
     layout:
       position: beforeBody
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 10
   - source: "@quartz-community/content-meta"
     enabled: true
     layout:
       position: beforeBody
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 20
   - source: "@quartz-community/tag-list"
     enabled: false
@@ -217,6 +222,7 @@ plugins:
     enabled: true
     layout:
       position: left
+      condition: not-index   # M0.G10.S5: the home page brings its own hero
       priority: 35
       group: toolbar
   - source: "@quartz-community/breadcrumbs"

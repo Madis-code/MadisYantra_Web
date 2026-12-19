@@ -16,9 +16,10 @@ What it does, in order:
      - `description` comes from the first paragraph when the note has none (search, previews, lists),
      - links to unpublished notes become plain text, so no dead links or ghost graph nodes.
   4. Copies only the attachments that published notes actually use.
-  5. Generates the home page (index.md) and one page per domain (domains/<key>.md),
-     built from published notes only. Labels come from the note schema, the rest of the
-     wording from tools/site_copy.yaml, each domain's emblem from tools/emblems/<gate>.svg.
+  5. Generates the home page (index.md), the Graph page (graph.md) and one page per domain
+     (domains/<key>.md), built from published notes only. Labels come from the note schema,
+     the rest of the wording from tools/site_copy.yaml, the art from tools/emblems/
+     (<gate>.svg for each domain, yantra.svg and yantra_sa.svg for the home page).
   6. Writes everything only if no problems were found, so the output is never half-done.
 
 Logs show counts only. Names of unpublished notes are never printed, because the
@@ -60,7 +61,9 @@ PUBLIC_FIELDS = [
 
 # Pages this script generates. A published note may not use these paths.
 HOME_PAGE = "index.md"
+GRAPH_PAGE = "graph.md"
 DOMAIN_DIR = "domains"
+HOME_ART, WORD_ART = "yantra.svg", "yantra_sa.svg"  # in the emblems folder
 GATES = ("north", "east", "south", "west")
 TYPE_ORDER = ["lesson", "concept", "project", "demo", "reference", "decision", "log", "index"]
 LATEST_COUNT = 6  # notes listed under "Latest notes" on the home page
@@ -123,7 +126,7 @@ class Result:
     invalid: int = 0
     assets: int = 0
     unwrapped: int = 0
-    generated: int = 0  # home page + domain pages
+    generated: int = 0  # home page + graph page + domain pages
     dated: int = 0  # published notes that got dates from git
     dates_note: str = ""  # why git dates were skipped, if they were
     warnings: list[str] = field(default_factory=list)  # never about unpublished notes
@@ -186,10 +189,44 @@ def load_site_copy(path: Path) -> dict:
     data = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader) or {}
     home = data.get("home") or {}
     domains = data.get("domains") or {}
-    if not isinstance(home, dict) or not isinstance(domains, dict):
-        raise Refused(f"{path}: expected `home:` and `domains:` sections")
-    copy = {"home": {"title": str(home.get("title") or "Home"), "lead": str(home.get("lead") or "").strip()},
-            "domains": {}}
+    graph = data.get("graph") or {}
+    if not all(isinstance(x, dict) for x in (home, domains, graph)):
+        raise Refused(f"{path}: expected `home:`, `domains:` and `graph:` sections")
+
+    def text(part: dict, key: str, where: str) -> str:
+        value = part.get(key)
+        if value is None:
+            return ""
+        if isinstance(value, (dict, list, bool)):
+            raise Refused(f"{path}: {where}.{key} must be text")
+        return " ".join(str(value).split())
+
+    def section(key: str, fields: tuple[str, ...]) -> dict:
+        part = home.get(key) or {}
+        if not isinstance(part, dict):
+            raise Refused(f"{path}: home.{key} must have {', '.join(fields)}")
+        return {f: text(part, f, f"home.{key}") for f in fields}
+
+    pipeline = home.get("pipeline") or {}
+    if not isinstance(pipeline, dict) or not isinstance(pipeline.get("steps") or [], list):
+        raise Refused(f"{path}: home.pipeline needs eyebrow, title, lead and a list of steps")
+    steps = []
+    for i, step in enumerate(pipeline.get("steps") or [], 1):
+        if not isinstance(step, dict):
+            raise Refused(f"{path}: home.pipeline step {i} must have name, title and text")
+        steps.append({f: text(step, f, f"home.pipeline step {i}") for f in ("name", "title", "text")}
+                     | {"gate": step.get("gate") is True})
+    copy = {
+        "home": {
+            "title": text(home, "title", "home") or "Home",
+            **{f: text(home, f, "home") for f in ("lead", "word", "gloss", "tagline")},
+            "ways": section("ways", ("eyebrow", "title", "lead")),
+            "latest": section("latest", ("eyebrow", "title")),
+            "pipeline": section("pipeline", ("eyebrow", "title", "lead")) | {"steps": steps},
+        },
+        "graph": {f: text(graph, f, "graph") for f in ("title", "description", "card", "lead")},
+        "domains": {},
+    }
     gates_used: list[str] = []
     for key, entry in domains.items():
         if not isinstance(entry, dict):
@@ -348,8 +385,15 @@ def md_text(text: str) -> str:
     return MARKDOWN_SPECIAL.sub(r"\\\1", text)
 
 
+HTML_ESCAPES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "[": "&#91;", "]": "&#93;", "%": "&#37;"}
+
+
 def html_text(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    """Plain text made safe inside the one-line HTML of generated pages.
+
+    Whitespace collapses to single spaces. Besides HTML's own characters, [ ] and % become
+    character references, so Obsidian syntax ([[links]], %%comments%%) can never form."""
+    return "".join(HTML_ESCAPES.get(c, c) for c in " ".join(str(text).split()))
 
 
 # ------------------------------------------------------------------ link handling
@@ -590,11 +634,10 @@ def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res:
 
         emblem = ""
         if entry["gate"] and emblems is not None:
-            svg = emblems / f"{entry['gate']}.svg"
-            if svg.is_file():
-                emblem = " ".join(svg.read_text(encoding="utf-8").split())
-            else:
-                res.warnings.append(f"no emblem {svg.name} in {emblems}; the {label} page has none")
+            emblem = read_art(emblems, f"{entry['gate']}.svg")
+            if emblem is None:
+                res.warnings.append(f"no emblem {entry['gate']}.svg in {emblems}; the {label} page has none")
+                emblem = ""
 
         lines = [gate_hero(entry, description, members, emblem), ""]
         tag_counts = Counter(t for n in members for t in n.tags)
@@ -619,7 +662,176 @@ def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res:
         res.generated += 1
 
 
-def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result) -> None:
+def read_art(folder: Path, name: str) -> str | None:
+    """An SVG from the emblems folder on one line (for a Markdown HTML block), or None if missing."""
+    svg = folder / name
+    return " ".join(svg.read_text(encoding="utf-8").split()) if svg.is_file() else None
+
+
+# ------------------------------------------------------------------ the home page (M0.G10.S5)
+# Four sections, each one line of HTML (a Markdown HTML block ends at the first blank line).
+# Links carry plain repo paths (domains/<key>, graph, a note's own path): Quartz resolves them
+# like any note link. data-no-popover keeps hover previews off the big cards.
+ARROW = ('<svg class="my-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" '
+         'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+         '<path d="M5 12h14M13 6l6 6-6 6"/></svg>')
+
+
+def notes_text(count: int) -> str:
+    return f"{count:03d} note{'s' if count != 1 else ''}"
+
+
+def home_link(href: str, inner: str, cls: str, gate: str = "") -> str:
+    data = f' data-gate="{html_text(gate)}"' if gate else ""
+    return f'<a class="{cls}"{data} href="{html_text(href)}" data-no-popover="true">{inner}</a>'
+
+
+def wordmark(title: str) -> str:
+    """The name on two lines, split before its last capital letter: MadisYantra -> Madis / Yantra."""
+    cut = max((i for i, c in enumerate(title) if c.isupper() and i > 0), default=0)
+    parts = [title[:cut], title[cut:]] if cut else [title]
+    return "".join(f"<span>{html_text(p)}</span>" for p in parts if p.strip())
+
+
+def section_head(part: dict) -> str:
+    out = []
+    if part.get("eyebrow"):
+        out.append(f'<p class="my-eyebrow">{html_text(part["eyebrow"])}</p>')
+    if part.get("title"):
+        out.append(f"<h2>{html_text(part['title'])}</h2>")
+    if part.get("lead"):
+        out.append(f'<p class="my-lead">{html_text(part["lead"])}</p>')
+    return f'<div class="my-head">{"".join(out)}</div>' if out else ""
+
+
+def home_section(name: str, inner: str) -> str:
+    return f'<section class="my-home my-{name}" id="{name}"><div class="my-wrap">{inner}</div></section>'
+
+
+def domain_counts(notes: list[NoteInfo]) -> Counter:
+    return Counter(d for n in notes for d in set(n.domains))
+
+
+def home_hero(copy: dict, labels: dict[str, str], notes: list[NoteInfo], art: dict[str, str]) -> str:
+    """Name, word, gloss, the two ways in, live counts; beside them the yantra with its five gates."""
+    home, graph = copy["home"], copy["graph"]["title"] or "Graph"
+    text = [f'<p class="my-eyebrow">{html_text(home["lead"])}</p>'] if home["lead"] else []
+    text.append(f'<h1 class="my-wordmark">{wordmark(home["title"])}</h1>')
+    word = []
+    if home["word"] and art.get(WORD_ART):
+        word.append(f'<span class="my-sa" lang="sa"><span class="my-sr">{html_text(home["word"])}</span>{art[WORD_ART]}</span>')
+    elif home["word"]:
+        word.append(f'<span class="my-sa my-sa-text" lang="sa">{html_text(home["word"])}</span>')
+    if home["gloss"]:
+        word.append(f'<p class="my-gloss">{html_text(home["gloss"])}</p>')
+    if word:
+        text.append(f'<div class="my-word">{"".join(word)}</div>')
+    if home["tagline"]:
+        text.append(f'<p class="my-tagline">{html_text(home["tagline"])}</p>')
+    text.append('<p class="my-actions">'
+                + home_link("graph", f"Enter the {html_text(graph.lower())}{ARROW}", "my-btn my-btn-signal")
+                + home_link("#latest", "Read the latest notes", "my-btn") + "</p>")
+    stats = [f"<span>Notes <b>{len(notes):03d}</b></span>", f"<span>Domains <b>{len(labels):02d}</b></span>"]
+    stamps = [d for d in (as_datetime(n.modified) for n in notes) if d]
+    if stamps:
+        stats.append(f'<span class="my-live">Updated <b>{max(stamps).date().isoformat()}</b></span>')
+    text.append(f'<p class="my-stats">{"".join(stats)}</p>')
+
+    yantra = ""
+    if art.get(HOME_ART):
+        counts, pills, live = domain_counts(notes), [], []
+        for key, label in labels.items():
+            gate = (copy["domains"].get(key) or {}).get("gate")
+            if not gate:
+                continue
+            if counts[key]:
+                live.append(gate)
+            pills.append(home_link(f"{DOMAIN_DIR}/{key}", f'<span class="my-dot"></span>{html_text(label)}',
+                                   "my-pill is-live" if counts[key] else "my-pill", gate))
+        pills.append(home_link("graph", f'<span class="my-dot"></span>{html_text(graph)}',
+                               "my-pill my-pill-center is-live" if notes else "my-pill my-pill-center"))
+        live.sort(key=GATES.index)
+        yantra = f'<div class="my-yantra" data-live="{" ".join(live)}">{"".join(pills)}{art[HOME_ART]}</div>'
+    return home_section("hero", f'<div class="my-hero-text">{"".join(text)}</div>{yantra}')
+
+
+def home_ways(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
+    """Five ways in: the Graph at the centre, then one card per domain, in schema order."""
+    graph = copy["graph"]
+    title = graph["title"] or "Graph"
+    card = f'<span class="my-card-text">{html_text(graph["card"])}</span>' if graph["card"] else ""
+    center = home_link("graph", (
+        f'<span class="my-card-top"><span class="my-card-label">Center · bindu</span>'
+        f'<span class="my-card-count">{notes_text(len(notes))}</span></span>'
+        '<span class="my-bindu" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'
+        f'<span class="my-card-body"><span class="my-card-title">{html_text(title)}</span>{card}</span>'
+        f'<span class="my-card-go">Enter the {html_text(title.lower())}{ARROW}</span>'), "my-card my-way-center")
+    counts, cards = domain_counts(notes), []
+    for key, label in labels.items():
+        entry = copy["domains"].get(key) or {}
+        gate, count = entry.get("gate"), counts[key]
+        about = f'<span class="my-card-text">{html_text(entry["description"])}</span>' if entry.get("description") else ""
+        cards.append(home_link(f"{DOMAIN_DIR}/{key}", (
+            '<span class="my-card-top"><span class="my-locator" aria-hidden="true"></span>'
+            f'<span class="my-card-label">{f"{gate.capitalize()} gate" if gate else "Domain"}</span></span>'
+            f'<span class="my-card-title">{html_text(label)}</span>{about}'
+            f'<span class="my-card-status"><span class="my-dot"></span>{notes_text(count) if count else "First notes soon"}</span>'),
+            "my-card my-way is-live" if count else "my-card my-way", gate or "none"))
+    grid = f'<div class="my-ways-grid">{center}<div class="my-gates-grid">{"".join(cards)}</div></div>'
+    return home_section("ways", section_head(copy["home"]["ways"]) + grid)
+
+
+def home_latest(copy: dict, labels: dict[str, str], notes: list[NoteInfo]) -> str:
+    """The newest notes as cards: domain and type, title, description, status and tags."""
+    head = section_head(copy["home"]["latest"])
+    graph = (copy["graph"]["title"] or "Graph").lower()
+    if notes:
+        head = (f'<div class="my-head-row">{head}'
+                + home_link("graph", f"See every note in the {html_text(graph)}{ARROW}", "my-more") + "</div>")
+    cards = []
+    for n in newest_first(notes)[:LATEST_COUNT]:
+        domain = next((labels[d] for d in n.domains if d in labels), "")
+        top = (f'<span class="my-note-domain"><span class="my-dot"></span>{html_text(domain)}</span>' if domain else "<span></span>")
+        status = (f'<span class="my-status" data-status="{html_text(n.status)}">{html_text(n.status.capitalize())}</span>'
+                  if n.status else "<span></span>")
+        tags = f'<span class="my-note-tags">{html_text(" ".join("#" + t for t in n.tags))}</span>' if n.tags else ""
+        about = f'<span class="my-card-text">{html_text(n.description)}</span>' if n.description else ""
+        cards.append(home_link(n.rel, (
+            f'<span class="my-note-top">{top}<span>{html_text(n.type.capitalize())}</span></span>'
+            f'<span class="my-card-title">{html_text(n.title)}</span>{about}'
+            f'<span class="my-note-foot">{status}{tags}</span>'), "my-card my-note"))
+    body = f'<div class="my-cards">{"".join(cards)}</div>' if cards else '<p class="my-lead">First notes soon.</p>'
+    return home_section("latest", head + body)
+
+
+def home_pipeline(copy: dict) -> str:
+    """How this site is made: the steps from site_copy.yaml on a circuit trace."""
+    part = copy["home"]["pipeline"]
+    steps = part["steps"]
+    if not steps:
+        return ""
+    n = len(steps)
+    nodes = []
+    for i, step in enumerate(steps):
+        where = 100 * i / (n - 1) if n > 1 else 50
+        nodes.append(f'<b class="{"is-gate" if step["gate"] else "my-node"}" style="left:{where:.4g}%"></b>')
+    # the trace runs from the centre of the first step to the centre of the last (steps are 20px apart)
+    edge = f"calc({50 / n:.4g}% - {20 * (n - 1) / (2 * n):.4g}px)"
+    trace = (f'<div class="my-trace" aria-hidden="true" style="margin:0 {edge}"><i class="my-run"></i>'
+             '<i class="my-run"></i><i class="my-run"></i>' + "".join(nodes) + "</div>")
+    items = []
+    for i, step in enumerate(steps, 1):
+        label = f"{i:02d} · {step['name']}" if step["name"] else f"{i:02d}"
+        gate = ' class="is-gate"' if step["gate"] else ""
+        items.append(f"<li{gate}>"
+                     f'<span class="my-step-label">{html_text(label)}</span>'
+                     f'<span class="my-step-title">{html_text(step["title"])}</span>'
+                     f'<span class="my-step-text">{html_text(step["text"])}</span></li>')
+    return home_section("pipeline", section_head(part) + trace + f'<ol class="my-steps">{"".join(items)}</ol>')
+
+
+def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result,
+              art: dict[str, str] | None = None) -> None:
     lead = copy["home"]["lead"]
     about = f"notes on {human_list(list(labels.values()))}" if labels else "notes"
     description = f"{lead}: {about}." if lead else f"{about[0].upper()}{about[1:]}."
@@ -629,27 +841,49 @@ def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Re
         "type": "index",
         "note_count": len(notes),
         "domain_count": len(labels),
-        "quartz-properties": False,
-        "publish": True,
     }
-    lines = [description, ""]
-    if labels:
-        lines += ["## The four gates" if len(labels) == 4 else "## Domains", ""]
-        for key, label in labels.items():
-            count = sum(1 for n in notes if key in n.domains)
-            status = f"{count} note{'s' if count != 1 else ''}" if count else "first notes soon"
-            lines.append(f"- {page_link(f'{DOMAIN_DIR}/{key}{NOTE_SUFFIX}', label)}: {status}")
+    stamps = [d for d in (as_datetime(n.modified) for n in notes) if d]
+    if stamps:
+        fm["modified"] = max(stamps).isoformat()
+    fm["quartz-properties"] = False
+    fm["publish"] = True
+    art = art or {}
+    sections = [home_hero(copy, labels, notes, art), home_ways(copy, labels, notes),
+                home_latest(copy, labels, notes), home_pipeline(copy)]
+    res.files[HOME_PAGE] = render(fm, "\n\n".join(x for x in sections if x))
+    res.generated += 1
+
+
+def graph_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result) -> None:
+    """The centre of the yantra: every published note, by domain. Its graph links them all."""
+    graph = copy["graph"]
+    fm = {
+        "title": graph["title"] or "Graph",
+        "description": graph["description"] or "Every published note and how they link.",
+        "type": "index",
+        "note_count": len(notes),
+    }
+    stamps = [d for d in (as_datetime(n.modified) for n in notes) if d]
+    if stamps:
+        fm["modified"] = max(stamps).isoformat()
+    fm["quartz-properties"] = False
+    fm["publish"] = True
+    lines = [md_text(graph["lead"]), ""] if graph["lead"] else []
+    for key, label in labels.items():
+        members = sorted((n for n in notes if key in n.domains), key=reading_order)
+        lines += [f"## {page_link(f'{DOMAIN_DIR}/{key}{NOTE_SUFFIX}', label)}", ""]
+        lines += [f"- {page_link(n.rel, n.title)}" for n in members] or ["First notes soon."]
         lines.append("")
-    lines += ["## Latest notes", ""]
-    latest = newest_first(notes)[:LATEST_COUNT]
-    lines += [f"- {page_link(n.rel, n.title)}" for n in latest] or ["First notes soon."]
-    res.files[HOME_PAGE] = render(fm, "\n".join(lines))
+    loose = sorted((n for n in notes if not any(d in labels for d in n.domains)), key=reading_order)
+    if loose:
+        lines += ["## Other notes", ""] + [f"- {page_link(n.rel, n.title)}" for n in loose] + [""]
+    res.files[GRAPH_PAGE] = render(fm, "\n".join(lines))
     res.generated += 1
 
 
 def reserved(rel: str) -> bool:
     low = rel.lower()
-    return low == HOME_PAGE or low.startswith(DOMAIN_DIR + "/")
+    return low in (HOME_PAGE, GRAPH_PAGE) or low.startswith(DOMAIN_DIR + "/")
 
 
 # ------------------------------------------------------------------ the export
@@ -712,7 +946,19 @@ def plan_export(source: Path, copy: dict | None = None, emblems: Path | None = N
     if copy is not None:
         labels = load_domain_labels(source)
         domain_pages(labels, copy, infos, res, emblems)
-        home_page(labels, copy, infos, res)
+        art: dict[str, str] = {}
+        if emblems is not None:
+            wanted = [(HOME_ART, "the home page has no yantra")]
+            if copy["home"]["word"]:
+                wanted.append((WORD_ART, "the home page shows the word as plain text"))
+            for name, effect in wanted:
+                svg = read_art(emblems, name)
+                if svg is None:
+                    res.warnings.append(f"no {name} in {emblems}; {effect}")
+                else:
+                    art[name] = svg
+        home_page(labels, copy, infos, res, art)
+        graph_page(labels, copy, infos, res)
     return res
 
 
@@ -748,7 +994,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", type=Path, required=True, help="path to the Core_Concepts checkout")
     ap.add_argument("--out", type=Path, required=True, help="build folder, outside both repos")
     ap.add_argument("--site-copy", type=Path, default=SITE_COPY, help="wording for generated pages")
-    ap.add_argument("--emblems", type=Path, default=EMBLEMS, help="folder of gate emblems (<gate>.svg)")
+    ap.add_argument("--emblems", type=Path, default=EMBLEMS, help="folder of art: <gate>.svg, yantra.svg, yantra_sa.svg")
     ap.add_argument("--list", action="store_true", help="also list the published notes (never unpublished ones)")
     args = ap.parse_args(argv)
     source, out = args.source.resolve(), args.out.resolve()
@@ -769,7 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Scanned {res.scanned} notes: {res.published} published, {res.unpublished} not published, "
         f"{res.invalid} without valid front-matter. {res.assets} attachments, "
         f"{res.unwrapped} links to unpublished notes turned into plain text. "
-        f"Generated {res.generated} pages (home and domains). "
+        f"Generated {res.generated} pages (home, graph and domains). "
         f"{dates}{' (' + res.dates_note + ')' if res.dates_note else ''}."
     )
     for w in res.warnings:
