@@ -273,6 +273,185 @@ tr {
   background-color: var(--my-surface);
 }
 
+// ============================================================================
+// Note page (M0.G10.S3)
+// ============================================================================
+
+// ---- Sidebar labels: graph, backlinks, contents --------------------------------
+
+.graph > h3,
+.backlinks > h3,
+.toc button.toc-header h3 {
+  color: var(--my-faint);
+  font-family: var(--codeFont);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+// ---- Status, type and tags as chips under the title (note-properties) -----------
+
+.note-properties {
+  margin: 0.9rem 0 1.5rem;
+  border: none;
+
+  & > .note-properties-header {
+    display: none;
+  }
+
+  & .metadata-properties {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  & .note-properties-row {
+    border: none;
+  }
+
+  & .note-properties-key {
+    display: none;
+  }
+
+  & .note-properties-value {
+    padding: 0;
+  }
+
+  & .note-properties-row:is([data-property-key="status"], [data-property-key="type"]) .note-properties-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55em;
+    padding: 0.3em 0.85em;
+    border: 1px solid var(--my-control);
+    border-radius: 999px;
+    color: var(--my-text);
+    font-family: var(--codeFont);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: capitalize;
+  }
+
+  // the status chip carries a seed: a copper dot in a ring
+  & .note-properties-row[data-property-key="status"] .note-properties-value::before {
+    content: "";
+    flex: none;
+    width: 0.5em;
+    height: 0.5em;
+    border-radius: 50%;
+    background: var(--my-metal);
+    box-shadow:
+      0 0 0 0.2em var(--my-ground),
+      0 0 0 0.3em var(--my-faint);
+  }
+
+  & .multi-select-container {
+    gap: 0.5rem;
+  }
+
+  & .multi-select-pill,
+  & .multi-select-pill:has(a.note-properties-tag):hover {
+    padding: 0;
+    background: none;
+  }
+
+  & .multi-select-pill:has(a.note-properties-tag):hover .note-properties-tag {
+    color: var(--my-text);
+  }
+}
+
+// ---- Context box: the note template's opening lines (made by the export) --------
+
+.callout[data-callout="context"] {
+  margin: 0 0 1.75rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--my-border);
+  border-radius: var(--my-radius);
+  background-color: var(--my-surface);
+
+  & > .callout-title {
+    display: none;
+  }
+
+  & p {
+    margin: 0.15rem 0;
+    color: var(--my-muted);
+    font-size: 0.95rem;
+    line-height: 1.6;
+  }
+
+  & strong {
+    margin-right: 0.45em;
+    color: var(--my-metal);
+    font-family: var(--codeFont);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+}
+
+// ---- Contents list: a trace with the section in view lit --------------------------
+
+.toc ul.toc-content.overflow {
+  margin-top: 0.75rem;
+
+  & > li > a {
+    display: block;
+    padding: 0.3rem 0 0.3rem 0.85rem;
+    border-left: 2px solid var(--my-border);
+    color: var(--my-muted);
+    font-size: 0.9rem;
+    font-weight: 400;
+    line-height: 1.4;
+    opacity: 1;
+
+    &:hover {
+      color: var(--my-text);
+    }
+
+    &.in-view {
+      border-left-color: var(--my-signal);
+      color: var(--my-text);
+      opacity: 1;
+    }
+  }
+}
+
+// ---- Backlinks -------------------------------------------------------------------
+
+.backlinks > ul.overflow > li > a {
+  color: var(--my-body);
+  font-weight: 500;
+
+  &:hover {
+    color: var(--my-signal);
+  }
+}
+
+// ---- Code blocks: language label and copy button ----------------------------------
+
+pre[data-language]:not([data-language="plaintext"]):not(:has(> code.mermaid))::before {
+  content: attr(data-language);
+  display: block;
+  margin: 0 -0.9rem;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--my-line);
+  color: var(--my-faint);
+  font-family: var(--codeFont);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+pre > .clipboard-button {
+  border: 1px solid var(--my-control);
+  border-radius: 8px;
+  background-color: var(--my-raised);
+  color: var(--my-muted);
+}
+
 // ---- Motion ---------------------------------------------------------------------
 
 // Visitors who ask their system for less motion get none: no smooth scrolling,
