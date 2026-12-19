@@ -33,6 +33,7 @@ jobs:
           ref: main
           token: ${{ secrets.CORE_CONCEPTS_READ_TOKEN }}
           path: _core_concepts
+          fetch-depth: 0               # full history: the export reads each published note's dates (M0.G10.S2)
           persist-credentials: false   # the token is not stored in the checkout
 
       - uses: actions/setup-python@v7

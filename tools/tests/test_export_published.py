@@ -4,20 +4,46 @@ Each test builds a tiny Core_Concepts-like vault in a temporary folder and
 checks exactly what reaches the output folder.
 Run from the repo root:  python -m pytest tools/tests -q
 """
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import export_published as ex  # noqa: E402
 
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
-def note(publish="true", extra="", body="# Title\n\nText.\n"):
+SCHEMA = """version: 1
+fields:
+  domain:
+    values:
+      embedded_systems: Embedded Systems
+      agentic_ai: Agentic AI
+"""
+
+COPY = """home:
+  title: MadisYantra
+  lead: A knowledge instrument
+domains:
+  embedded_systems:
+    gate: west
+    description: "Microcontrollers and the C beneath them."
+  agentic_ai:
+    gate: north
+    description: "Agents that check their own work."
+"""
+
+
+def note(publish="true", extra="", body="# Title\n\nText.\n", domain="[agentic_ai]", type_="concept"):
     return (
         "---\n"
-        "domain: [agentic_ai]\n"
-        "type: concept\n"
+        f"domain: {domain}\n"
+        f"type: {type_}\n"
         "status: growing\n"
         f"publish: {publish}\n"
         "source: Secret_Client_Repo\n"
@@ -37,6 +63,15 @@ def vault(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def site(vault: Path, tmp_path: Path) -> Path:
+    """A vault whose schema has two domains, plus wording for both."""
+    (vault / "_meta" / "note_schema.yaml").write_text(SCHEMA)
+    copy = tmp_path / "site_copy.yaml"
+    copy.write_text(COPY)
+    return copy
+
+
+@pytest.fixture
 def out(tmp_path: Path) -> Path:
     return tmp_path / "build" / "content"
 
@@ -50,12 +85,41 @@ def put(root: Path, rel: str, text: str | bytes) -> None:
         p.write_text(text, encoding="utf-8")
 
 
-def run(vault: Path, out: Path, capsys=None) -> int:
-    return ex.main(["--source", str(vault), "--out", str(out)])
+def run(vault: Path, out: Path, copy: Path | None = None, *extra: str) -> int:
+    args = ["--source", str(vault), "--out", str(out), *extra]
+    if copy is not None:
+        args += ["--site-copy", str(copy)]
+    return ex.main(args)
+
+
+def is_generated(rel: str) -> bool:
+    return rel == ex.HOME_PAGE or rel.startswith(ex.DOMAIN_DIR + "/")
 
 
 def exported(out: Path) -> set[str]:
-    return {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != ex.MARKER}
+    """Notes and attachments copied from the vault (generated pages left out)."""
+    rels = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != ex.MARKER}
+    return {r for r in rels if not is_generated(r)}
+
+
+def front_matter(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    return yaml.safe_load(text.split("---\n")[1])
+
+
+def git(root: Path, *args: str, when: str | None = None) -> None:
+    env = dict(os.environ)
+    env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+    if when:
+        env.update({"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+    subprocess.run(["git", "-C", str(root), "-c", "commit.gpgsign=false", *args],
+                   check=True, capture_output=True, env=env)
+
+
+def commit(root: Path, when: str) -> None:
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--no-verify", "-m", "change", when=when)
 
 
 # ---------------------------------------------------------------- what gets published
@@ -181,3 +245,139 @@ def test_logs_never_name_unpublished_notes(vault, out, capsys):
 
 def test_not_a_core_concepts_folder(tmp_path, out):
     assert ex.main(["--source", str(tmp_path), "--out", str(out)]) == 2
+
+
+# ---------------------------------------------------------------- generated pages (M0.G10.S2)
+def test_home_and_domain_pages_are_generated(vault, site, out):
+    put(vault, "AI/a/a.md", note(body="# Agent A\n\nText.\n"))
+    assert run(vault, out, site) == 0
+    home = front_matter(out / "index.md")
+    assert home["title"] == "MadisYantra" and home["publish"] is True and home["type"] == "index"
+    assert home["description"] == "A knowledge instrument: notes on Embedded Systems and Agentic AI."
+    assert home["note_count"] == 1 and home["domain_count"] == 2
+    text = (out / "index.md").read_text()
+    assert "[[domains/agentic_ai|Agentic AI]]: 1 note" in text
+    assert "[[AI/a/a|Agent A]]" in text
+    page = front_matter(out / "domains/agentic_ai.md")
+    assert page["title"] == "Agentic AI" and page["gate"] == "north"
+    assert page["description"] == "Agents that check their own work."
+    assert page["domain"] == ["agentic_ai"] and page["note_count"] == 1 and page["publish"] is True
+
+
+def test_domain_page_lists_lessons_first(vault, site, out):
+    put(vault, "AI/z/z.md", note(body="# Zeta concept\n"))
+    put(vault, "AI/l2/l2.md", note(type_="lesson", extra="lesson: 2\n", body="# Second lesson\n"))
+    put(vault, "AI/l1/l1.md", note(type_="lesson", extra="lesson: 1\n", body="# First lesson\n"))
+    put(vault, "AI/a/a.md", note(body="# Alpha concept\n"))
+    assert run(vault, out, site) == 0
+    text = (out / "domains/agentic_ai.md").read_text()
+    order = [text.index(t) for t in ("First lesson", "Second lesson", "Alpha concept", "Zeta concept")]
+    assert order == sorted(order)
+    assert front_matter(out / "domains/agentic_ai.md")["type_counts"] == {"lesson": 2, "concept": 2}
+    assert "lesson:" not in (out / "AI/l1/l1.md").read_text()  # used for order, never published
+
+
+def test_empty_domain_says_first_notes_soon(vault, site, out):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    page = front_matter(out / "domains/embedded_systems.md")
+    assert page["note_count"] == 0 and page["gate"] == "west"
+    assert "First notes soon." in (out / "domains/embedded_systems.md").read_text()
+    assert "Embedded Systems]]: first notes soon" in (out / "index.md").read_text()
+
+
+def test_unpublished_notes_never_reach_generated_pages(vault, site, out, capsys):
+    put(vault, "AI/secret_plan/secret_plan.md", note("false", body="# Secret plan\n"))
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site, "--list") == 0
+    for rel in ("index.md", "domains/agentic_ai.md", "domains/embedded_systems.md"):
+        text = (out / rel).read_text()
+        assert "secret" not in text.lower()
+    assert front_matter(out / "domains/agentic_ai.md")["note_count"] == 1
+    assert "secret" not in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize("rel", ["index.md", "domains/agentic_ai.md", "Domains/x.md"])
+def test_reserved_paths_are_refused(vault, site, out, rel):
+    put(vault, rel, note())
+    assert run(vault, out, site) == 1
+    assert not out.exists()
+
+
+def test_domain_without_wording_still_gets_a_page(vault, site, out, capsys):
+    site.write_text(COPY.split("  agentic_ai:")[0])  # wording for embedded_systems only
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    page = front_matter(out / "domains/agentic_ai.md")
+    assert "gate" not in page and page["description"] == "Notes on Agentic AI."
+    assert "no wording for domain 'agentic_ai'" in capsys.readouterr().out
+
+
+def test_two_domains_on_one_gate_is_refused(vault, site, out):
+    site.write_text(COPY.replace("gate: west", "gate: north"))
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 2
+
+
+# ---------------------------------------------------------------- dates (M0.G10.S2)
+def test_no_git_means_no_dates(vault, site, out, capsys):
+    put(vault, "AI/a/a.md", note())
+    assert run(vault, out, site) == 0
+    fm = front_matter(out / "AI/a/a.md")
+    assert "created" not in fm and "modified" not in fm
+    assert "Dates from git for 0 of 1 published notes (the source is not a git checkout)" in capsys.readouterr().out
+
+
+@needs_git
+def test_dates_come_from_git_and_follow_renames(vault, site, out):
+    git(vault, "init", "-q")
+    put(vault, "AI/old/old.md", note(body="# A\n\nFirst.\n"))
+    commit(vault, "2026-11-01T10:00:00+05:30")
+    (vault / "AI/new").mkdir(parents=True)
+    (vault / "AI/old/old.md").rename(vault / "AI/new/new.md")
+    commit(vault, "2026-11-20T10:00:00+05:30")
+    put(vault, "AI/new/new.md", note(body="# A\n\nFirst. Second.\n"))
+    commit(vault, "2026-12-13T09:00:00+05:30")
+    assert run(vault, out, site) == 0
+    fm = front_matter(out / "AI/new/new.md")
+    assert str(fm["created"]).startswith("2026-11-01T10:00:00")
+    assert str(fm["modified"]).startswith("2026-12-13T09:00:00")
+    assert str(front_matter(out / "domains/agentic_ai.md")["modified"]).startswith("2026-12-13T")
+
+
+@needs_git
+def test_dates_written_in_the_note_win(vault, site, out):
+    git(vault, "init", "-q")
+    put(vault, "AI/a/a.md", note(extra="created: 2025-01-02\n"))
+    commit(vault, "2026-11-01T10:00:00+05:30")
+    assert run(vault, out, site) == 0
+    fm = front_matter(out / "AI/a/a.md")
+    assert str(fm["created"]) == "2025-01-02"
+    assert str(fm["modified"]).startswith("2026-11-01T10:00:00")
+
+
+@needs_git
+def test_shallow_history_skips_dates(vault, site, out, tmp_path, capsys):
+    git(vault, "init", "-q")
+    put(vault, "AI/a/a.md", note())
+    commit(vault, "2026-11-01T10:00:00+05:30")
+    put(vault, "AI/a/a.md", note(body="# A\n\nMore.\n"))
+    commit(vault, "2026-12-01T10:00:00+05:30")
+    clone = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", vault.as_uri(), str(clone)], check=True, capture_output=True)
+    assert run(clone, out, site) == 0
+    fm = front_matter(out / "AI/a/a.md")
+    assert "created" not in fm and "modified" not in fm
+    assert "shallow" in capsys.readouterr().out
+
+
+@needs_git
+def test_latest_notes_are_newest_first(vault, site, out):
+    git(vault, "init", "-q")
+    put(vault, "AI/old/old.md", note(body="# Older note\n"))
+    commit(vault, "2026-11-01T10:00:00+05:30")
+    put(vault, "AI/new/new.md", note(body="# Newer note\n"))
+    commit(vault, "2026-12-01T10:00:00+05:30")
+    assert run(vault, out, site) == 0
+    text = (out / "index.md").read_text()
+    assert text.index("Newer note") < text.index("Older note")

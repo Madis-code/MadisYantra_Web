@@ -1,0 +1,24 @@
+# Website copy for the pages the export generates (M0.G10.S2).
+# Read by tools/export_published.py. Everything here is presentation:
+# domain keys and labels come from Core_Concepts/_meta/note_schema.yaml.
+
+home:
+  title: MadisYantra            # brand only, no personal name
+  lead: A knowledge instrument  # the page description becomes "<lead>: notes on <the domain labels>."
+
+# One entry per domain key in the note schema.
+#   gate: where the domain sits on the home page's yantra (north, east, south or west; each used once)
+#   description: one sentence for its page, its home-page card and search results
+domains:
+  embedded_systems:
+    gate: west
+    description: "Microcontrollers, RTOS, AUTOSAR and CAN: the C and the timing beneath everything."
+  aiml:
+    gate: east
+    description: "Models, training and the maths behind them, explained from first principles."
+  edge_ai:
+    gate: south
+    description: "Where models meet microcontrollers: TinyML, quantization and deployment on real boards."
+  agentic_ai:
+    gate: north
+    description: "Agents that plan, use tools and check their own work, and the code that keeps them safe."
