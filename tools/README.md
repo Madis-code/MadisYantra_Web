@@ -18,19 +18,27 @@ The only path from the private `Core_Concepts` notes to this public website
 - Gives each published note a `description` (whole sentences from its first paragraph)
   unless the note has one. Search results, link previews and the domain lists use it;
   write `description:` in a note to choose the words yourself.
-- Generates the home page (`index.md`), the Graph page (`graph.md`) and one page per
-  domain (`domains/<key>.md`) from published notes only. Labels come from
-  `Core_Concepts/_meta/note_schema.yaml`; the rest of the wording (home sections, gates,
-  descriptions, the "How this site is made" steps) from `site_copy.yaml` in this folder.
-  Counts, dates and note cards always come from the published notes.
-  A note may not live at those paths.
+- Generates the home page (`index.md`), the Graph page (`graph.md`), the Gates page
+  (`domains/index.md`) and one page per domain (`domains/<key>.md`) from published notes
+  only. Labels come from `Core_Concepts/_meta/note_schema.yaml`; the rest of the wording
+  (home sections, gates, descriptions, the "How this site is made" steps) from
+  `site_copy.yaml` in this folder. Counts, dates, cards and the map always come from the
+  published notes. A note may not live at those paths.
+- The Graph page is an orbit map: the centre, one hub per domain at its gate, each
+  domain's notes in its quarter, tags beyond them. Lines join a note to its hubs, its tags
+  and the published notes it links to (links to unpublished notes draw nothing). The
+  same input always gives the same map. Filters and previews are CSS only.
+- Generated pages are `unlisted: true`: they are navigation, so Quartz keeps them out of
+  search, the sitemap, RSS, backlinks, tag lists and the graph on note pages (which then
+  shows notes and tags only). They are still built and linked.
 - Art comes from `emblems/` and is styled by `quartz/styles/custom.scss`: `<gate>.svg` for
   each domain page, `yantra.svg` (the home page's yantra) and `yantra_sa.svg` (the word
   यन्त्र, drawn from Tiro Devanagari Sanskrit, SIL Open Font License). If a file is missing
   the page is still made, without it, and the log says so.
-- The home page is one-line HTML sections (a Markdown HTML block ends at a blank line).
-  Its links carry plain repo paths (`domains/<key>`, `graph`, a note's own path), which
-  Quartz resolves like any note link.
+- Generated pages are one-line HTML sections (a Markdown HTML block ends at a blank line).
+  Their links carry plain repo paths (`domains/<key>`, `graph`, a note's own path), which
+  Quartz resolves like any note link. Text from notes is escaped so no HTML or Obsidian
+  syntax (`[[links]]`, `%%comments%%`) can form in it.
 - Writes to a folder outside both repos, and nothing at all if a problem is found.
 - Logs counts only; never names unpublished notes.
 
