@@ -60,9 +60,8 @@ plugins:
     enabled: true
     options:
       defaultDateType: modified
-      priority:
-        - frontmatter
-        - git
+      priority:            # git removed (M0.G10.S3): the build folder is outside any repo;
+        - frontmatter      # the export writes created/modified from Core_Concepts' history
         - filesystem
     order: 10
   - source: "@quartz-community/syntax-highlighting"
@@ -97,8 +96,9 @@ plugins:
     enabled: true
     order: 50
     layout:
-      position: right
-      priority: 30
+      position: left       # M0.G10.S3: 'On this page' on the left, as in the design
+      priority: 50
+      display: desktop-only
   - source: "@quartz-community/description"
     enabled: true
     order: 70
@@ -164,7 +164,7 @@ plugins:
   - source: "@quartz-community/tag-page"
     enabled: true
   - source: "@quartz-community/explorer"
-    enabled: true
+    enabled: false   # off since M0.G10.S3: navigation is the gates, domain pages, search and graph
     layout:
       position: left
       priority: 50
@@ -220,6 +220,9 @@ plugins:
       group: toolbar
   - source: "@quartz-community/breadcrumbs"
     enabled: true
+    options:
+      rootName: MadisYantra
+      spacerSymbol: /
     layout:
       position: beforeBody
       priority: 5
@@ -258,10 +261,10 @@ plugins:
     enabled: true
     options:
       includeAll: false
-      includedProperties:
-        - description
+      includedProperties:   # M0.G10.S3: shown as chips under the title (custom.scss)
+        - status
+        - type
         - tags
-        - aliases
       excludedProperties: []
       hidePropertiesView: false
     order: 5

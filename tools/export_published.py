@@ -12,6 +12,7 @@ What it does, in order:
      - front-matter keeps only PUBLIC_FIELDS (default deny: `source` can name a private repo),
      - the first `# Heading` becomes `title` when no title is set,
      - `created` and `modified` come from git history unless the note sets them,
+     - the template's opening lines (`Demonstrated in:`, `Roadmap:`, ...) become one context box,
      - links to unpublished notes become plain text, so no dead links or ghost graph nodes.
   4. Copies only the attachments that published notes actually use.
   5. Generates the home page (index.md) and one page per domain (domains/<key>.md),
@@ -61,6 +62,13 @@ DOMAIN_DIR = "domains"
 GATES = ("north", "east", "south", "west")
 TYPE_ORDER = ["lesson", "concept", "project", "demo", "reference", "decision", "log", "index"]
 LATEST_COUNT = 6  # notes listed under "Latest notes" on the home page
+
+# Opening lines of the note template. At the top of a note they become one context box
+# (a `context` callout) on the website; the note itself is not changed.
+CONTEXT_LABELS = ("Demonstrated in", "System context", "Roadmap", "Builds on",
+                  "Read first", "Read before", "Previous", "Next", "See also")
+LEAD_LINE = re.compile(r"^(" + "|".join(re.escape(x) for x in CONTEXT_LABELS) + r"):[ \t]*(.*)$")
+HTML_COMMENT = re.compile(r"<!--.*?-->")
 
 WIKILINK = re.compile(r"(!?)\[\[([^\[\]\n]+?)\]\]")
 MDLINK = re.compile(r"(!?)\[([^\]\n]*)\]\(([^)\s]+)(\s+\"[^\"]*\")?\)")
@@ -230,6 +238,36 @@ def as_datetime(value) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def context_box(body: str) -> str:
+    """Turn the note's opening `Label: value` lines into one `context` callout.
+
+    Only labels from CONTEXT_LABELS count, and only as a block at the very top that ends
+    at a blank line or a heading. A line that still holds the template's placeholder
+    (an HTML comment, nothing else) is dropped. Anything else is left exactly as written.
+    """
+    lines = body.split("\n")
+    start = 0
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    end, found = start, []
+    while end < len(lines) and (m := LEAD_LINE.match(lines[end].strip())):
+        found.append(m)
+        end += 1
+    if not found:
+        return body
+    if end < len(lines) and lines[end].strip() and not lines[end].lstrip().startswith("#"):
+        return body  # the paragraph goes on with ordinary text: not a context block
+    box: list[str] = []
+    for m in found:
+        value = HTML_COMMENT.sub("", m.group(2)).strip()
+        if value:
+            box += [">"] if box else ["> [!context]"]
+            box.append(f"> **{m.group(1)}:** {value}")
+    if box:
+        box.append("")
+    return "\n".join(lines[:start] + box + lines[end:])
 
 
 # ------------------------------------------------------------------ link handling
@@ -499,7 +537,7 @@ def plan_export(source: Path, copy: dict | None = None) -> Result:
         for key, value in dates.get(rel, {}).items():
             fm_out.setdefault(key, value)  # a date written in the note wins
         fm_out = {k: fm_out[k] for k in PUBLIC_FIELDS if k in fm_out}
-        body = rewrite_links(body, rel, linker, res, used_assets)
+        body = rewrite_links(context_box(body), rel, linker, res, used_assets)
         res.files[rel] = render(fm_out, body)
         domains = fm_out.get("domain") or []
         infos.append(NoteInfo(

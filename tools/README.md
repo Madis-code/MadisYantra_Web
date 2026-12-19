@@ -8,6 +8,9 @@ The only path from the private `Core_Concepts` notes to this public website
 - Exports only notes with `publish: true` (a real boolean).
 - Keeps only safe front-matter fields; `source` and anything unknown are dropped.
 - Turns links to unpublished notes into plain text.
+- Turns the note template's opening lines (`Demonstrated in:`, `Roadmap:`, ...) into one
+  context box (a `context` callout) on the website; a line that still holds only the
+  template's placeholder is dropped. The note in `Core_Concepts` is not changed.
 - Copies only the attachments that published notes use.
 - Adds `created` and `modified` dates from git history (first and last commit,
   following renames), unless the note sets them itself. The deploy checks out

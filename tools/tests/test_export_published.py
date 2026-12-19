@@ -381,3 +381,42 @@ def test_latest_notes_are_newest_first(vault, site, out):
     assert run(vault, out, site) == 0
     text = (out / "index.md").read_text()
     assert text.index("Newer note") < text.index("Older note")
+
+
+# ---------------------------------------------------------------- context box (M0.G10.S3)
+def test_opening_lines_become_a_context_box(vault, out):
+    put(vault, "AI/pub/pub.md", note())
+    put(vault, "AI/secret/secret.md", note("false"))
+    put(vault, "AI/a/a.md", note(body=(
+        "# A\n\nDemonstrated in: no code\nSystem context: [[pub]] · Next: [[secret]]\n\n## Problem\n\nText.\n")))
+    assert run(vault, out) == 0
+    text = (out / "AI/a/a.md").read_text()
+    assert ("> [!context]\n> **Demonstrated in:** no code\n>\n"
+            "> **System context:** [[pub]] · Next: secret\n") in text
+    assert "## Problem\n\nText." in text
+
+
+def test_template_placeholder_lines_are_dropped(vault, out):
+    put(vault, "AI/a/a.md", note(body="# A\n\nDemonstrated in: <!-- _demos/xx.py, or leave blank -->\n## Problem\n\nText.\n"))
+    assert run(vault, out) == 0
+    text = (out / "AI/a/a.md").read_text()
+    assert "Demonstrated in" not in text and "[!context]" not in text
+    assert "## Problem\n\nText." in text
+
+
+def test_context_box_ends_at_a_heading(vault, out):
+    put(vault, "AI/a/a.md", note(body="# A\n\nRoadmap: start here\n## Problem\n\nText.\n"))
+    assert run(vault, out) == 0
+    assert "> [!context]\n> **Roadmap:** start here\n\n## Problem" in (out / "AI/a/a.md").read_text()
+
+
+@pytest.mark.parametrize("body", [
+    "# A\n\nThis is a sentence: with a colon.\n\nMore.\n",            # not a template label
+    "# A\n\nRoadmap: start here\nand this line is ordinary text.\n",   # the paragraph goes on
+    "# A\n\nIntro first.\n\nRoadmap: later in the note.\n",            # not at the top
+])
+def test_ordinary_text_is_left_alone(vault, out, body):
+    put(vault, "AI/a/a.md", note(body=body))
+    assert run(vault, out) == 0
+    text = (out / "AI/a/a.md").read_text()
+    assert "[!context]" not in text and body.split("\n\n", 1)[1].rstrip() in text
