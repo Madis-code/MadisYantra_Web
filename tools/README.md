@@ -15,9 +15,13 @@ The only path from the private `Core_Concepts` notes to this public website
 - Adds `created` and `modified` dates from git history (first and last commit,
   following renames), unless the note sets them itself. The deploy checks out
   `Core_Concepts` with `fetch-depth: 0` for this; with a shallow copy, dates are skipped.
+- Gives each published note a `description` (whole sentences from its first paragraph)
+  unless the note has one. Search results, link previews and the domain lists use it;
+  write `description:` in a note to choose the words yourself.
 - Generates the home page (`index.md`) and one page per domain (`domains/<key>.md`)
   from published notes only. Labels come from `Core_Concepts/_meta/note_schema.yaml`;
-  the rest of the wording (gates, descriptions) from `site_copy.yaml` in this folder.
+  the rest of the wording (gates, descriptions) from `site_copy.yaml` in this folder,
+  and each domain page's emblem from `emblems/<gate>.svg` (styled by `quartz/styles/custom.scss`).
   A note may not live at those paths.
 - Writes to a folder outside both repos, and nothing at all if a problem is found.
 - Logs counts only; never names unpublished notes.

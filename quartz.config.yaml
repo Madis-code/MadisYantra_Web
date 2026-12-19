@@ -75,6 +75,7 @@ plugins:
   - source: "@quartz-community/obsidian-flavored-markdown"
     enabled: true
     options:
+      strictLineBreaks: true   # M0.G10.S4: a single line break is a space, so wrapped source lines flow
       enableInHtmlEmbed: false
       enableCheckbox: true
       comments: true

@@ -13,11 +13,12 @@ What it does, in order:
      - the first `# Heading` becomes `title` when no title is set,
      - `created` and `modified` come from git history unless the note sets them,
      - the template's opening lines (`Demonstrated in:`, `Roadmap:`, ...) become one context box,
+     - `description` comes from the first paragraph when the note has none (search, previews, lists),
      - links to unpublished notes become plain text, so no dead links or ghost graph nodes.
   4. Copies only the attachments that published notes actually use.
   5. Generates the home page (index.md) and one page per domain (domains/<key>.md),
      built from published notes only. Labels come from the note schema, the rest of the
-     wording from tools/site_copy.yaml.
+     wording from tools/site_copy.yaml, each domain's emblem from tools/emblems/<gate>.svg.
   6. Writes everything only if no problems were found, so the output is never half-done.
 
 Logs show counts only. Names of unpublished notes are never printed, because the
@@ -44,6 +45,7 @@ import yaml
 
 SITE_ROOT = Path(__file__).resolve().parents[1]
 SITE_COPY = SITE_ROOT / "tools" / "site_copy.yaml"
+EMBLEMS = SITE_ROOT / "tools" / "emblems"
 MARKER = ".madisyantra_export"  # marks a folder this script created and may clean
 NOTE_SUFFIX = ".md"
 SKIP_DIRS = {".git", ".github", ".obsidian", ".vscode", ".venv", "venv", "build", "node_modules", "__pycache__"}
@@ -62,6 +64,9 @@ DOMAIN_DIR = "domains"
 GATES = ("north", "east", "south", "west")
 TYPE_ORDER = ["lesson", "concept", "project", "demo", "reference", "decision", "log", "index"]
 LATEST_COUNT = 6  # notes listed under "Latest notes" on the home page
+DESCRIPTION_WANT, DESCRIPTION_LIMIT = 90, 220  # characters: whole sentences until WANT, cut at LIMIT
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>#$|~=])")
 
 # Opening lines of the note template. At the top of a note they become one context box
 # (a `context` callout) on the website; the note itself is not changed.
@@ -106,6 +111,8 @@ class NoteInfo:
     domains: list[str]
     lesson: int | None
     modified: str | None
+    description: str = ""
+    tags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -268,6 +275,81 @@ def context_box(body: str) -> str:
     if box:
         box.append("")
     return "\n".join(lines[:start] + box + lines[end:])
+
+
+def plain_text(md: str) -> str:
+    """One paragraph of Markdown as plain text: links become their text, emphasis marks go."""
+    def wiki(m: re.Match) -> str:
+        if m.group(1):
+            return ""  # an embed has no text
+        target, _, alias = m.group(2).partition("|")
+        return alias.strip() or target.split("#")[0].strip().split("/")[-1]
+
+    t = WIKILINK.sub(wiki, md)
+    t = MDLINK.sub(lambda m: "" if m.group(1) else m.group(2), t)
+    t = re.sub(r"`([^`]*)`", r"\1", t)
+    t = re.sub(r"(\*\*|__)(.+?)\1", r"\2", t)
+    t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", t)
+    t = re.sub(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)", r"\1", t)
+    t = re.sub(r"==(.+?)==", r"\1", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def first_paragraph(body: str) -> str:
+    """The first paragraph of prose: no heading, callout, list, table, code, embed or HTML."""
+    para: list[str] = []
+    in_fence: str | None = None
+    skipping = False
+    for line in body.split("\n"):
+        stripped = line.strip()
+        fence = FENCE.match(line)
+        if in_fence:
+            if fence and fence.group(1)[0] == in_fence[0] and len(fence.group(1)) >= len(in_fence):
+                in_fence = None
+            continue
+        if fence:
+            if para:
+                break
+            in_fence = fence.group(1)
+            continue
+        if not stripped:
+            if para:
+                break
+            skipping = False
+            continue
+        if para:
+            para.append(stripped)
+            continue
+        if skipping or stripped.startswith(("#", ">", "- ", "* ", "+ ", "|", "<", "!", "[^", "$$", "---", "***")) \
+                or re.match(r"\d+[.)]\s", stripped) or LEAD_LINE.match(stripped):
+            skipping = True
+            continue
+        para.append(stripped)
+    return " ".join(para)
+
+
+def derive_description(body: str) -> str:
+    """Whole sentences from the first paragraph: at least DESCRIPTION_WANT characters if the
+    paragraph has them, cut at a word near DESCRIPTION_LIMIT."""
+    text = plain_text(first_paragraph(body))
+    out = ""
+    for sentence in SENTENCE_END.split(text):
+        out = f"{out} {sentence}".strip()
+        if len(out) >= DESCRIPTION_WANT:
+            break
+    if len(out) > DESCRIPTION_LIMIT:
+        out = out[:DESCRIPTION_LIMIT].rsplit(" ", 1)[0].rstrip(",;:—-") + "…"
+    return out
+
+
+def md_text(text: str) -> str:
+    """Plain text made safe inside Markdown (no accidental links, tags, maths or HTML)."""
+    return MARKDOWN_SPECIAL.sub(r"\\\1", text)
+
+
+def html_text(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 # ------------------------------------------------------------------ link handling
@@ -437,7 +519,51 @@ def human_list(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
 
 
-def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result) -> None:
+def plural(type_: str) -> str:
+    return {"index": "Indexes"}.get(type_, type_.capitalize() + "s")
+
+
+def type_order(t: str) -> tuple:
+    return (TYPE_ORDER.index(t) if t in TYPE_ORDER else len(TYPE_ORDER), t)
+
+
+def gate_hero(entry: dict, description: str, members: list[NoteInfo], emblem: str) -> str:
+    """The card at the top of a domain page: gate, description, counts and the emblem.
+
+    One line of HTML (a Markdown HTML block ends at the first blank line)."""
+    counts = Counter(n.type for n in members)
+    stats = [("Notes", len(members))] + [(plural(t), counts[t]) for t in sorted(counts, key=type_order)]
+    stat_html = "".join(f"<span>{html_text(name)} <b>{count:03d}</b></span>" for name, count in stats)
+    gate = entry["gate"]
+    label = f"{gate.capitalize()} gate" if gate else "Domain"
+    parts = [
+        f'<div class="my-gate" data-gate="{html_text(gate or "none")}">',
+        '<div class="my-gate-text">',
+        f'<p class="my-gate-label">{html_text(label)}</p>',
+        f'<p class="my-gate-lead">{html_text(description)}</p>',
+        f'<p class="my-gate-stats">{stat_html}</p>',
+        "</div>",
+        f'<div class="my-gate-emblem">{emblem}</div>' if emblem else "",
+        "</div>",
+    ]
+    return "".join(parts)
+
+
+def note_row(i: int, n: NoteInfo) -> list[str]:
+    """One numbered entry: title, then `Type · Status · #tags`, then the description.
+
+    A loose list (blank lines between parts), so each part is its own paragraph to style."""
+    pad = " " * len(f"{i}. ")
+    meta = " · ".join(x for x in (n.type.capitalize(), n.status.capitalize()) if x)
+    tags = " ".join(f"#{t}" for t in n.tags)
+    lines = [f"{i}. {page_link(n.rel, n.title)}", "", f"{pad}{md_text(meta)}{' · ' + tags if tags else ''}"]
+    if n.description:
+        lines += ["", f"{pad}{md_text(n.description)}"]
+    return lines + [""]
+
+
+def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Result,
+                 emblems: Path | None = None) -> None:
     for key, label in labels.items():
         entry = copy["domains"].get(key)
         if entry is None:
@@ -445,28 +571,50 @@ def domain_pages(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res:
             entry = {"gate": None, "description": ""}
         members = sorted((n for n in notes if key in n.domains), key=reading_order)
         counts = Counter(n.type for n in members)
+        description = entry["description"] or f"Notes on {label}."
         fm: dict = {
             "title": label,
-            "description": entry["description"] or f"Notes on {label}.",
+            "description": description,
             "type": "index",
             "domain": [key],
         }
         if entry["gate"]:
             fm["gate"] = entry["gate"]
         fm["note_count"] = len(members)
-        fm["type_counts"] = {t: counts[t] for t in sorted(counts, key=lambda t: (
-            TYPE_ORDER.index(t) if t in TYPE_ORDER else len(TYPE_ORDER), t))}
+        fm["type_counts"] = {t: counts[t] for t in sorted(counts, key=type_order)}
         stamps = [d for d in (as_datetime(n.modified) for n in members) if d]
         if stamps:
             fm["modified"] = max(stamps).isoformat()
+        fm["quartz-properties"] = False  # no properties chips on a generated page
         fm["publish"] = True
 
-        lines = [entry["description"], "", "## Notes", ""] if entry["description"] else ["## Notes", ""]
+        emblem = ""
+        if entry["gate"] and emblems is not None:
+            svg = emblems / f"{entry['gate']}.svg"
+            if svg.is_file():
+                emblem = " ".join(svg.read_text(encoding="utf-8").split())
+            else:
+                res.warnings.append(f"no emblem {svg.name} in {emblems}; the {label} page has none")
+
+        lines = [gate_hero(entry, description, members, emblem), ""]
+        tag_counts = Counter(t for n in members for t in n.tags)
+        if tag_counts:
+            lines += [" ".join(f"#{t}" for t, _ in sorted(tag_counts.items(), key=lambda x: (-x[1], x[0]))), ""]
+        lines += ["## Notes", ""]
         if members:
             for i, n in enumerate(members, 1):
-                lines.append(f"{i}. {page_link(n.rel, n.title)}: {n.type.capitalize()} · {n.status.capitalize()}")
+                lines += note_row(i, n)
         else:
-            lines.append("First notes soon.")
+            lines += ["First notes soon.", ""]
+        others = [(k, l) for k, l in labels.items() if k != key]
+        if others:
+            lines += ["## Other gates", ""]
+            for k, l in others:
+                count = sum(1 for n in notes if k in n.domains)
+                status = f"{count} note{'s' if count != 1 else ''}" if count else "First notes soon"
+                gate = (copy["domains"].get(k) or {}).get("gate")
+                where = f"{gate.capitalize()} gate · {status}" if gate else status
+                lines += [f"- {page_link(f'{DOMAIN_DIR}/{k}{NOTE_SUFFIX}', l)}", "", f"  {md_text(where)}", ""]
         res.files[f"{DOMAIN_DIR}/{key}{NOTE_SUFFIX}"] = render(fm, "\n".join(lines))
         res.generated += 1
 
@@ -481,6 +629,7 @@ def home_page(labels: dict[str, str], copy: dict, notes: list[NoteInfo], res: Re
         "type": "index",
         "note_count": len(notes),
         "domain_count": len(labels),
+        "quartz-properties": False,
         "publish": True,
     }
     lines = [description, ""]
@@ -504,7 +653,7 @@ def reserved(rel: str) -> bool:
 
 
 # ------------------------------------------------------------------ the export
-def plan_export(source: Path, copy: dict | None = None) -> Result:
+def plan_export(source: Path, copy: dict | None = None, emblems: Path | None = None) -> Result:
     res = Result()
     files = candidate_files(source)
     notes = [f for f in files if f.endswith(NOTE_SUFFIX)]
@@ -538,6 +687,11 @@ def plan_export(source: Path, copy: dict | None = None) -> Result:
             fm_out.setdefault(key, value)  # a date written in the note wins
         fm_out = {k: fm_out[k] for k in PUBLIC_FIELDS if k in fm_out}
         body = rewrite_links(context_box(body), rel, linker, res, used_assets)
+        if not fm_out.get("description"):
+            derived = derive_description(body)
+            if derived:
+                fm_out["description"] = derived
+                fm_out = {k: fm_out[k] for k in PUBLIC_FIELDS if k in fm_out}
         res.files[rel] = render(fm_out, body)
         domains = fm_out.get("domain") or []
         infos.append(NoteInfo(
@@ -548,6 +702,8 @@ def plan_export(source: Path, copy: dict | None = None) -> Result:
             domains=[str(d) for d in domains] if isinstance(domains, list) else [],
             lesson=fm.get("lesson") if isinstance(fm.get("lesson"), int) else None,  # used for order only
             modified=str(fm_out["modified"]) if "modified" in fm_out else None,
+            description=str(fm_out.get("description") or ""),
+            tags=[str(t) for t in fm_out.get("tags") or []] if isinstance(fm_out.get("tags"), list) else [],
         ))
     for rel in sorted(used_assets):
         res.copies[rel] = str(source / rel)
@@ -555,7 +711,7 @@ def plan_export(source: Path, copy: dict | None = None) -> Result:
 
     if copy is not None:
         labels = load_domain_labels(source)
-        domain_pages(labels, copy, infos, res)
+        domain_pages(labels, copy, infos, res, emblems)
         home_page(labels, copy, infos, res)
     return res
 
@@ -592,6 +748,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", type=Path, required=True, help="path to the Core_Concepts checkout")
     ap.add_argument("--out", type=Path, required=True, help="build folder, outside both repos")
     ap.add_argument("--site-copy", type=Path, default=SITE_COPY, help="wording for generated pages")
+    ap.add_argument("--emblems", type=Path, default=EMBLEMS, help="folder of gate emblems (<gate>.svg)")
     ap.add_argument("--list", action="store_true", help="also list the published notes (never unpublished ones)")
     args = ap.parse_args(argv)
     source, out = args.source.resolve(), args.out.resolve()
@@ -606,7 +763,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
 
-    res = plan_export(source, copy)
+    res = plan_export(source, copy, args.emblems)
     dates = f"Dates from git for {res.dated} of {res.published} published notes"
     summary = (
         f"Scanned {res.scanned} notes: {res.published} published, {res.unpublished} not published, "
