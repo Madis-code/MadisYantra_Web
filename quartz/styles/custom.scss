@@ -1,3 +1,291 @@
 @use "./variables.scss" as *;
 
-// put your custom CSS here!
+// ============================================================================
+// MadisYantra design v1, "Circuit Yantra" (agreed 2026-12-13, M0.G10)
+//
+// Fonts and Quartz's own colour names (--light, --secondary, ...) are set in
+// quartz.config.yaml under `theme`. This file holds the remaining design tokens
+// and the site-wide styles. Plugin styles sit in a cascade layer and these rules
+// do not, so these win without needing more specific selectors.
+// ============================================================================
+
+:root {
+  color-scheme: dark;
+
+  // Surfaces and lines
+  --my-ground: #06080d; // page background (= --light)
+  --my-surface: #0a0e16; // cards, code blocks, popovers
+  --my-raised: #0b0f17; // buttons, inputs
+  --my-code: #111723; // inline code
+  --my-line: #141a26; // hairlines between sections
+  --my-border: #1c2433; // card borders (= --lightgray)
+  --my-control: #222b3b; // control borders
+
+  // Text
+  --my-text: #edeff5; // headings, strong text (= --dark)
+  --my-body: #c9d1de; // body text (= --darkgray)
+  --my-muted: #9aa3b5; // secondary text
+  --my-faint: #8a93a6; // smallest allowed grey: 4.5:1 or better on every surface (= --gray)
+
+  // Accents
+  --my-metal: #e39b5f; // copper: traces, numbers, markers (= --tertiary)
+  --my-signal: #4fe0c8; // cyan: links, live state, pulses (= --secondary)
+
+  --my-radius: 14px;
+}
+
+// The site is dark-only in v1. The dark-mode plugin stays on because it sets the
+// saved-theme attribute that code highlighting and diagrams read; only its button goes.
+.darkmode {
+  display: none !important;
+}
+
+html {
+  scrollbar-color: var(--my-control) var(--my-ground);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:focus-visible {
+  outline: 2px solid var(--my-signal);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+// ---- Brand: site title with the yantra mark ---------------------------------
+
+.page-title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+
+  & > a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--my-text);
+
+    &::before {
+      content: "";
+      flex: none;
+      width: 1.1em;
+      height: 1.1em;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M4 4H13V2H19V4H28V13H30V19H28V28H19V30H13V28H4V19H2V13H4Z' stroke='%23E39B5F' stroke-width='1.4'/%3E%3Ccircle cx='16' cy='16' r='8.5' stroke='%23E39B5F' stroke-width='1.2'/%3E%3Cpath d='M16 9.5L21.6 19.2H10.4Z' stroke='%23E39B5F' stroke-width='1.2' stroke-linejoin='round'/%3E%3Cpath d='M16 22.5L10.4 12.8H21.6Z' stroke='%234FE0C8' stroke-width='1.2' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='16' r='1.7' fill='%234FE0C8'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    }
+
+    &:hover {
+      color: var(--my-metal);
+    }
+  }
+}
+
+// ---- Headings ---------------------------------------------------------------
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.article-title {
+  font-size: clamp(2rem, 1.3rem + 2.2vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+article h2 {
+  font-size: 1.55rem;
+}
+
+article h3 {
+  font-size: 1.2rem;
+}
+
+// ---- Reading text -------------------------------------------------------------
+
+article {
+  & p,
+  & li {
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
+
+  & strong {
+    color: var(--my-text);
+  }
+
+  & li::marker {
+    color: var(--my-metal);
+  }
+
+  & img {
+    border-radius: 12px;
+  }
+}
+
+// ---- Links --------------------------------------------------------------------
+
+a.internal {
+  padding: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+article a.internal:not(.tag-link),
+article a.external {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+a.internal.tag-link {
+  display: inline-block;
+  padding: 0.15em 0.7em;
+  border: 1px solid var(--my-control);
+  border-radius: 999px;
+  background-color: var(--my-raised);
+  color: var(--my-body);
+  font-family: var(--codeFont);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.6;
+
+  &:hover {
+    border-color: var(--my-faint);
+    color: var(--my-text);
+  }
+}
+
+// ---- Code ---------------------------------------------------------------------
+
+:not(pre) > code {
+  padding: 0.12em 0.4em;
+  border-radius: 6px;
+  background: var(--my-code);
+  color: var(--my-text);
+  font-size: 0.86em;
+}
+
+pre {
+  padding: 0 0.9rem;
+  border: 1px solid var(--my-border);
+  border-radius: var(--my-radius);
+  background-color: var(--my-surface);
+
+  & > code {
+    padding: 0.9rem 0;
+    font-size: 0.86rem;
+  }
+
+  // line numbers: 4.6:1 on the code surface
+  & > code > [data-line]::before {
+    color: #747d95;
+  }
+}
+
+figure[data-rehype-pretty-code-figure] > [data-rehype-pretty-code-title] {
+  border-color: var(--my-border);
+  border-radius: 8px;
+  background-color: var(--my-surface);
+  color: var(--my-muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+}
+
+// ---- Quotes, rules, tables ------------------------------------------------------
+
+blockquote {
+  border-left: 2px solid var(--my-metal);
+  padding-left: 1.1rem;
+}
+
+hr {
+  background-color: var(--my-border);
+}
+
+th {
+  border-bottom: 1px solid var(--my-control);
+  color: var(--my-text);
+}
+
+tr {
+  border-bottom: 1px solid var(--my-line);
+}
+
+// ---- Page furniture ---------------------------------------------------------------
+
+.navigation-progress {
+  background: var(--my-signal);
+  box-shadow: 0 0 10px var(--my-signal);
+}
+
+.breadcrumb-container {
+  font-family: var(--codeFont);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+
+  & a {
+    color: var(--my-faint);
+    font-weight: 400;
+
+    &:hover {
+      color: var(--my-signal);
+    }
+  }
+}
+
+.content-meta {
+  color: var(--my-faint);
+  font-family: var(--codeFont);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+}
+
+.search > .search-button {
+  border: 1px solid var(--my-control);
+  border-radius: 999px;
+  background-color: var(--my-raised);
+}
+
+.popover > .popover-inner {
+  border: 1px solid var(--my-border);
+  border-radius: var(--my-radius);
+  background-color: var(--my-surface);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+.graph > .graph-outer {
+  border: 1px solid var(--my-border);
+  border-radius: var(--my-radius);
+  background-color: var(--my-surface);
+}
+
+// ---- Motion ---------------------------------------------------------------------
+
+// Visitors who ask their system for less motion get none: no smooth scrolling,
+// transitions or animations (the home page's moving yantra included, from S5).
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

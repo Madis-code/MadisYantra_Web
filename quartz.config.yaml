@@ -15,31 +15,41 @@ configuration:
   theme:
     fontOrigin: googleFonts
     cdnCaching: true
+    # MadisYantra design v1 ("Circuit Yantra", M0.G10): fonts and colours.
+    # The rest of the design tokens live in quartz/styles/custom.scss.
     typography:
-      header: Schibsted Grotesk
-      body: Source Sans Pro
-      code: IBM Plex Mono
+      header:
+        name: Space Grotesk
+        weights: [500, 600, 700]
+      body:
+        name: Inter
+        weights: [400, 500, 600]
+        includeItalic: true
+      code:
+        name: JetBrains Mono
+        weights: [400, 500]
     colors:
+      # Dark-only in v1: both modes use the same palette.
       lightMode:
-        light: "#faf8f8"
-        lightgray: "#e5e5e5"
-        gray: "#727272"
-        darkgray: "#4e4e4e"
-        dark: "#2b2b2b"
-        secondary: "#284b63"
-        tertiary: "#587971"
-        highlight: rgba(143, 159, 169, 0.15)
-        textHighlight: "#fff23688"
+        light: "#06080d"        # page background
+        lightgray: "#1c2433"    # borders, quiet surfaces
+        gray: "#8a93a6"         # muted text (4.5:1 or better)
+        darkgray: "#c9d1de"     # body text
+        dark: "#edeff5"         # headings, strong text
+        secondary: "#4fe0c8"    # signal (cyan): links, current node
+        tertiary: "#e39b5f"     # metal (copper): hover, visited nodes
+        highlight: rgba(79, 224, 200, 0.1)
+        textHighlight: rgba(227, 155, 95, 0.35)
       darkMode:
-        light: "#161618"
-        lightgray: "#393639"
-        gray: "#7f7f7f"
-        darkgray: "#d4d4d4"
-        dark: "#ebebec"
-        secondary: "#7b97aa"
-        tertiary: "#84a59d"
-        highlight: rgba(143, 159, 169, 0.15)
-        textHighlight: "#b3aa0288"
+        light: "#06080d"        # page background
+        lightgray: "#1c2433"    # borders, quiet surfaces
+        gray: "#8a93a6"         # muted text (4.5:1 or better)
+        darkgray: "#c9d1de"     # body text
+        dark: "#edeff5"         # headings, strong text
+        secondary: "#4fe0c8"    # signal (cyan): links, current node
+        tertiary: "#e39b5f"     # metal (copper): hover, visited nodes
+        highlight: rgba(79, 224, 200, 0.1)
+        textHighlight: rgba(227, 155, 95, 0.35)
   links:
     markdownLinkResolution: shortest
   contentIndex:
@@ -59,8 +69,8 @@ plugins:
     enabled: true
     options:
       theme:
-        light: github-light
-        dark: github-dark
+        light: vitesse-dark   # dark-only site: same theme in both modes
+        dark: vitesse-dark
       keepBackground: false
     order: 20
   - source: "@quartz-community/obsidian-flavored-markdown"
@@ -107,7 +117,7 @@ plugins:
     enabled: false
     order: 92
   - source: "@quartz-themes/core"
-    enabled: true
+    enabled: false   # off since M0.G10: the site uses its own design (quartz/styles/custom.scss)
     options:
       theme: default
       mode: both
@@ -226,8 +236,7 @@ plugins:
     enabled: true
     options:
       links:
-        GitHub: https://github.com/jackyzha0/quartz
-        Discord Community: https://discord.gg/cRFFHYye7t
+        GitHub: https://github.com/Madis-code
     layout:
       position: footer
       priority: 50
