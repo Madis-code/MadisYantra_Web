@@ -4,8 +4,7 @@ configuration:
   pageTitleSuffix: ""
   enableSPA: true
   enablePopovers: true
-  analytics:
-    provider: plausible
+  analytics: null   # M0.G10.S7: no analytics (no third-party requests, nothing to consent to)
   locale: en-US
   baseUrl: Madis-code.github.io/MadisYantra_Web
   ignorePatterns:
@@ -283,7 +282,7 @@ plugins:
     enabled: true
     options:
       enableInteraction: true
-      darkMode: auto
+      darkMode: dark   # M0.G10.S7: the site is dark-only (v1), so drawings are too
       exportPadding: 20
     order: 50
 layout:
