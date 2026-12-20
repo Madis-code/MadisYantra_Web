@@ -366,6 +366,12 @@ tr {
 
 // ---- Context box: the note template's opening lines (made by the export) --------
 
+/* M0.G12: a single-note folder is a folder page (decision 0009) with nothing else in it.
+   Hide its empty listing instead of showing "0 items under this folder." */
+.page-listing:not(:has(li)) {
+  display: none;
+}
+
 /* M0.G12: a callout's content is a grid whose column grew to fit a wide code block,
    which pushed the text beside it out of view on phones. minmax(0, 1fr) keeps the column
    at the callout's width; the code block scrolls inside its own box instead. */
