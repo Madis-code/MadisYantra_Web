@@ -7,7 +7,9 @@ The only path from the private `Core_Concepts` notes to this public website
 
 - Exports only notes with `publish: true` (a real boolean).
 - Keeps only safe front-matter fields; `source` and anything unknown are dropped.
-- Turns links to unpublished notes into plain text.
+- Turns links to unpublished notes into plain text, and gives links to published notes
+  their full path, so a note named like a generated page (`Agentic_AI` and
+  `domains/agentic_ai`) is still the one linked to. The link text does not change.
 - Turns the note template's opening lines (`Demonstrated in:`, `Roadmap:`, ...) into one
   context box (a `context` callout) on the website; a line that still holds only the
   template's placeholder is dropped. The note in `Core_Concepts` is not changed.

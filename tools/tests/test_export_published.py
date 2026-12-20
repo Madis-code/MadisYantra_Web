@@ -192,7 +192,7 @@ def test_links_to_unpublished_notes_become_text(vault, out):
     )))
     assert run(vault, out) == 0
     text = (out / "AI/a/a.md").read_text()
-    assert "[[pub]]" in text
+    assert "[[AI/pub/pub|pub]]" in text
     assert "[[client_x_notes" not in text and "../priv/" not in text
     assert "and client_x_notes and our work." in text
     assert "Also md and ." in text
@@ -426,7 +426,7 @@ def test_opening_lines_become_a_context_box(vault, out):
     assert run(vault, out) == 0
     text = (out / "AI/a/a.md").read_text()
     assert ("> [!context]\n> **Demonstrated in:** no code\n>\n"
-            "> **System context:** [[pub]] · Next: secret\n") in text
+            "> **System context:** [[AI/pub/pub|pub]] · Next: secret\n") in text
     assert "## Problem\n\nText." in text
 
 
@@ -776,3 +776,27 @@ def test_no_generated_page_holds_an_obsidian_comment_marker(vault, site, out):
     assert run(vault, out, site) == 0
     for rel in ("index.md", "graph.md", "domains/index.md", "domains/agentic_ai.md"):
         assert "%%" not in (out / rel).read_text(encoding="utf-8"), rel
+
+
+def test_links_to_published_notes_get_their_full_path(vault, out):
+    # A note named like a generated page (domains/agentic_ai.md) must still be the link target.
+    put(vault, "AI/Agentic_AI/Agentic_AI.md", note())
+    put(vault, "AI/a/a.md", note(body=(
+        "# A\n\nRoadmap: [[Agentic_AI]]\n\n"
+        "Read [[agentic_ai#Domain tracks|the tracks]] and [[AI/Agentic_AI/Agentic_AI]].\n\n"
+        "| Lesson | Note |\n|---|---|\n| 1 | [[Agentic_AI\\|roadmap]] and [[Agentic_AI]] |\n"
+    )))
+    assert run(vault, out) == 0
+    text = (out / "AI/a/a.md").read_text()
+    assert "> **Roadmap:** [[AI/Agentic_AI/Agentic_AI|Agentic_AI]]" in text
+    assert "[[AI/Agentic_AI/Agentic_AI#Domain tracks|the tracks]]" in text
+    assert "[[AI/Agentic_AI/Agentic_AI|AI/Agentic_AI/Agentic_AI]]" in text
+    assert "| 1 | [[AI/Agentic_AI/Agentic_AI\\|roadmap]] and [[AI/Agentic_AI/Agentic_AI\\|Agentic_AI]] |" in text
+
+
+def test_ambiguous_note_names_are_left_alone(vault, out):
+    put(vault, "AI/x/setup.md", note())
+    put(vault, "Languages/y/setup.md", note())
+    put(vault, "AI/a/a.md", note(body="# A\n\nSee [[setup]].\n"))
+    assert run(vault, out) == 0
+    assert "See [[setup]]." in (out / "AI/a/a.md").read_text()

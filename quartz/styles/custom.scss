@@ -366,6 +366,11 @@ tr {
 
 // ---- Context box: the note template's opening lines (made by the export) --------
 
+/* M0.G12: a note with no tags showed a lone "—" chip; hide any empty property row. */
+.note-properties-row:has(.note-properties-empty) {
+  display: none;
+}
+
 /* M0.G12: a single-note folder is a folder page (decision 0009) with nothing else in it.
    Hide its empty listing instead of showing "0 items under this folder." */
 .page-listing:not(:has(li)) {

@@ -469,7 +469,10 @@ def unmask(text: str, spans: list[str]) -> str:
 
 def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_assets: set[str],
                   links: set[str] | None = None) -> str:
-    """Links to unpublished notes become plain text; `links` collects the published notes linked to."""
+    """Links to unpublished notes become plain text; links to published notes get their full path.
+    `links` collects the published notes linked to."""
+    in_table = [False]   # set per line: inside a table row the alias bar must stay escaped
+
     def wikilink(m: re.Match) -> str:
         embed, inner = m.group(1), m.group(2).replace("\\|", "|")
         target, _, alias = inner.partition("|")
@@ -486,9 +489,16 @@ def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_as
             return m.group(0)
         if linker.note_is_published(target_path):
             hit = linker.resolve_note(target_path)
-            if links is not None and hit:
+            if not hit:
+                return m.group(0)
+            if links is not None:
                 links.add(hit)
-            return m.group(0)
+            # Write the full path so Quartz cannot pick a generated page of the same name
+            # (Agentic_AI.md and domains/agentic_ai.md); the label stays what the reader saw.
+            heading = f"#{_heading.strip()}" if _heading.strip() else ""
+            label = alias.strip() or target.strip()
+            sep = "\\|" if in_table[0] else "|"
+            return f"{embed}[[{hit[:-len(NOTE_SUFFIX)]}{heading}{sep}{label}]]"
         res.unwrapped += 1
         if embed:
             return ""  # an embedded unpublished note: drop it
@@ -530,6 +540,7 @@ def rewrite_links(text: str, note_rel: str, linker: Linker, res: Result, used_as
             out_lines.append(line)
             continue
         masked, spans = mask_inline_code(line)
+        in_table[0] = line.lstrip().startswith("|")
         masked = WIKILINK.sub(wikilink, masked)
         masked = MDLINK.sub(mdlink, masked)
         out_lines.append(unmask(masked, spans))
