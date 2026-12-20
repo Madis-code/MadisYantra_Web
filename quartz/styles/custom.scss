@@ -366,6 +366,13 @@ tr {
 
 // ---- Context box: the note template's opening lines (made by the export) --------
 
+/* M0.G12: a callout's content is a grid whose column grew to fit a wide code block,
+   which pushed the text beside it out of view on phones. minmax(0, 1fr) keeps the column
+   at the callout's width; the code block scrolls inside its own box instead. */
+.callout > .callout-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .callout[data-callout="context"] {
   margin: 0 0 1.75rem;
   padding: 0.85rem 1.1rem;
