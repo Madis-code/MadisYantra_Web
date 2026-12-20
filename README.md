@@ -1,3 +1,15 @@
+# MadisYantra_Web
+
+Source of [madisyantra.com](https://madisyantra.com): a Quartz 5 site built only from notes marked `publish: true` in a private notes repo.
+
+- [ROADMAP.md](ROADMAP.md) — milestones, goals and steps
+- [USAGE.md](USAGE.md) — how to change, deploy and maintain the site
+- [tools/README.md](tools/README.md) — the export and the generated pages
+
+The original Quartz README follows.
+
+---
+
 # Quartz v5
 
 > “[One] who works with the door open gets all kinds of interruptions, but [they] also occasionally gets clues as to what the world is and what might be important.” — Richard Hamming
