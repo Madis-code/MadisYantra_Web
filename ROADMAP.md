@@ -10,12 +10,12 @@ The master plan is `Core_Concepts/roadmap.md`.
 
 | Milestone | Status |
 |---|---|
-| M0 Foundation | In progress: G12 is finishing in the notes repo; the website's part is done |
-| M1 Knowledge agents and their harness | Next (expected website work: a preview option in the export) |
+| M0 Foundation | Done (2026-12-21) |
+| M1 Knowledge agents and their harness | In progress (G1 design done, decision 0013; expected website work: a preview option in the export) |
 | M2 Basic end-to-end pipeline (was M1) | Planned (no website goals yet) |
 | M3–M8 | Planned |
 
-## M0 Foundation
+## M0 Foundation — Done (2026-12-21)
 
 **Done when:** `madisyantra.com` shows a site built only from published notes, and it rebuilds by itself whenever the notes repo changes. **Met on 2026-12-19.**
 
@@ -51,11 +51,11 @@ The master plan is `Core_Concepts/roadmap.md`.
 | S4 | `baseUrl: madisyantra.com` (PR #10) |
 | S5 | Enforce HTTPS |
 
-## M1 Knowledge agents and their harness — Next
+## M1 Knowledge agents and their harness — In progress
 
 The milestone's goals and its Done-when test are in `Core_Concepts/roadmap.md`. The agents work in the notes repo; this repo only follows.
 
-Expected website work: M1's Done-when test asks that an agent's pull request pass a trial website build that shows the changed note. The export skips `publish: false` notes today, so it will need a preview option. That gets its own goal here once M1.G1 settles the design.
+Expected website work: M1's Done-when test asks that an agent's pull request pass a trial website build that shows the changed note. The export skips `publish: false` notes today, so it will need a preview option. M1.G1 is settled (decision 0013); this gets its own goal here when M1.G4 needs it.
 
 ## Later items (not scheduled)
 
