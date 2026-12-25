@@ -3,7 +3,7 @@
 ## export_published.py — the publishing gate
 
 The only path from the private `Core_Concepts` notes to this public website
-(decision 0004 in `Core_Concepts/_meta/decisions/`).
+(decision 0004 in the private `MadisYantra_System` repo).
 
 - Exports only notes with `publish: true` (a real boolean).
 - Keeps only safe front-matter fields; `source` and anything unknown are dropped.

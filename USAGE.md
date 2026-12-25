@@ -1,6 +1,6 @@
 # How to use this repo
 
-Maintenance guide for [madisyantra.com](https://madisyantra.com). The plan is in [ROADMAP.md](ROADMAP.md); the export, the generated pages, local preview and tests are in [tools/README.md](tools/README.md).
+Maintenance guide for [madisyantra.com](https://madisyantra.com). The plan is kept in a separate private repo; the export, the generated pages, local preview and tests are in [tools/README.md](tools/README.md).
 
 ## What lives here, and what does not
 

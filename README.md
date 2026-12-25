@@ -2,9 +2,10 @@
 
 Source of [madisyantra.com](https://madisyantra.com): a Quartz 5 site built only from notes marked `publish: true` in a private notes repo.
 
-- [ROADMAP.md](ROADMAP.md) — milestones, goals and steps
 - [USAGE.md](USAGE.md) — how to change, deploy and maintain the site
 - [tools/README.md](tools/README.md) — the export and the generated pages
+
+The plan and the design records are kept in a separate private repo.
 
 The original Quartz README follows.
 
